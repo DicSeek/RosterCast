@@ -1,0 +1,9 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_fixture_1","object":"response","model":"mock-resp-flash","status":"in_progress"}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","output_index":0,"delta":"你好，这是流式文本输出。"}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_fixture_1","object":"response","model":"mock-resp-flash","status":"completed","usage":{"input_tokens":42,"output_tokens":11,"total_tokens":53}}}
+

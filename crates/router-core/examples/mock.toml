@@ -1,0 +1,100 @@
+# Offline local demo configuration for `model-router` paired with `examples/mock_upstream.rs`.
+# Uses only loopback addresses and demo environment variable names.
+
+[server]
+listen = "127.0.0.1:8787"
+token_env = "ROUTER_LOCAL_TOKEN"
+responses = true
+messages = true
+max_body_bytes = 4194304
+max_concurrency = 32
+connect_timeout_ms = 2000
+first_byte_timeout_ms = 10000
+stream_idle_timeout_ms = 30000
+request_timeout_ms = 60000
+shutdown_grace_ms = 3000
+
+[routing]
+default_max_output_tokens = 2048
+max_request_cost_usd = 1.00
+cross_provider_fallback_destinations = []
+affinity_ttl_secs = 1800
+affinity_capacity = 1024
+max_retries = 1
+
+[[providers]]
+name = "mock-responses"
+base_url = "http://127.0.0.1:18787/v1"
+protocol = "responses"
+api_key_env = "MOCK_UPSTREAM_KEY"
+auth_mode = "bearer"
+allow_insecure_loopback = true
+
+[[providers]]
+name = "mock-messages"
+base_url = "http://127.0.0.1:18787/v1"
+protocol = "messages"
+api_key_env = "MOCK_UPSTREAM_KEY"
+auth_mode = "x_api_key"
+allow_insecure_loopback = true
+default_anthropic_version = "2023-06-01"
+
+[[models]]
+provider = "mock-responses"
+id = "mock-resp-flash"
+tier = "flash"
+context_window = 128000
+max_output_tokens = 8192
+input_price_per_million_usd = 0.15
+output_price_per_million_usd = 0.60
+[models.capabilities]
+text = true
+function_tools = true
+images = false
+structured_output = true
+upstream_state = true
+
+[[models]]
+provider = "mock-responses"
+id = "mock-resp-flagship"
+tier = "flagship"
+context_window = 256000
+max_output_tokens = 16384
+input_price_per_million_usd = 2.50
+output_price_per_million_usd = 10.00
+[models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = true
+upstream_state = true
+
+[[models]]
+provider = "mock-messages"
+id = "mock-msg-flash"
+tier = "flash"
+context_window = 128000
+max_output_tokens = 8192
+input_price_per_million_usd = 0.25
+output_price_per_million_usd = 1.25
+[models.capabilities]
+text = true
+function_tools = true
+images = false
+structured_output = true
+upstream_state = true
+
+[[models]]
+provider = "mock-messages"
+id = "mock-msg-flagship"
+tier = "flagship"
+context_window = 200000
+max_output_tokens = 16384
+input_price_per_million_usd = 3.00
+output_price_per_million_usd = 15.00
+[models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = true
+upstream_state = true

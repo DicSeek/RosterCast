@@ -1,0 +1,144 @@
+# Example production-style configuration for model-router V2.
+# Desktop app stores config at %APPDATA%\model-router\config.toml.
+# CLI reads --config <PATH> (or copy to `config.toml`, which is gitignored).
+# Secrets are NEVER written to this file; they come from Windows Credential Manager or env vars.
+
+[server]
+# Must be a loopback address (127.0.0.1 or [::1]).
+listen = "127.0.0.1:8787"
+# Secret reference name for the local client bearer / x-api-key token.
+token_env = "ROUTER_LOCAL_TOKEN"
+# Secret source: "env_or_keyring" | "keyring" | "env"
+token_source = "env_or_keyring"
+# HTTP entries only. Upstream wire formats are set on [[providers]], independently.
+responses = true  # requires a Responses upstream; no reverse bridge to Messages
+messages = true   # portable requests can also use a Responses upstream
+# When omitted, Chat defaults to on if either native HTTP entry is on. Explicit
+# chat = true can also serve Chat alone; chat = false disables only Chat.
+# chat = true
+# Limits & timeouts (units: bytes, count, milliseconds)
+max_body_bytes = 4194304      # 4 MiB
+max_concurrency = 64
+connect_timeout_ms = 5000
+first_byte_timeout_ms = 30000
+stream_idle_timeout_ms = 60000
+request_timeout_ms = 300000
+# 读取入站请求体的总时限。客户端连上后迟迟不传完 body 时，超时即拒绝请求，
+# 不会长期占住并发名额（默认与 request_timeout_ms 一致）。
+body_timeout_ms = 300000
+shutdown_grace_ms = 5000
+
+[routing]
+# Default output reservation injected only when client omits max_output_tokens / max_tokens.
+default_max_output_tokens = 4096
+# Optional per-request maximum estimated cost in USD (comment out to disable).
+# When enabled, models missing either input or output price are excluded.
+max_request_cost_usd = 0.50
+# Explicit allowlist of provider names permitted as cross-provider fallbacks on unaccepted connect failure.
+cross_provider_fallback_destinations = []
+# Bounded in-memory affinity index for upstream-bound state & tool calls.
+affinity_ttl_secs = 3600
+affinity_capacity = 4096
+# How many extra candidates may be tried after an *unaccepted connect* error
+# (the connection never reached the provider, so no request was billed).
+# Deliberately NOT a general retry count: an upstream 5xx or 429 is returned to
+# the client as-is instead of being retried, to avoid double billing.
+# The older key `max_retries` is still accepted as an alias.
+max_connect_retries = 1
+# How to handle unrecognized model names (e.g. client built-in model IDs):
+# "reject" (default strict 400) | "map_to_auto"
+unrecognized_model_policy = "reject"
+
+# Optional explicit mapping from client model IDs to local router aliases ("auto" | "fast" | "strong"):
+# [routing.model_alias_map]
+# "gpt-4o-mini" = "fast"
+# "claude-3-5-haiku-latest" = "fast"
+
+# --- Upstream Providers ---
+# `base_url` must be the protocol root including version segment (e.g. https://host.example/v1),
+# NOT the full endpoint path (/v1/responses or /v1/messages).
+
+[[providers]]
+name = "openai-responses-upstream"
+base_url = "https://api.openai.com/v1"
+protocol = "responses"
+api_key_env = "OPENAI_API_KEY"
+secret_source = "env_or_keyring"
+auth_mode = "bearer"
+# Optional. Some relays allowlist client User-Agents and answer 403
+# `client_not_allowed` without the expected value. The gateway only sends what is
+# configured here and never impersonates a client by default. Uncomment to set.
+# user_agent = "my-relay-client/1.0"
+
+[[providers]]
+name = "anthropic-messages-upstream"
+base_url = "https://api.anthropic.com/v1"
+protocol = "messages"
+api_key_env = "ANTHROPIC_API_KEY"
+secret_source = "env_or_keyring"
+auth_mode = "x_api_key"
+default_anthropic_version = "2023-06-01"
+
+# --- Candidate Models ---
+# Order within each (protocol, tier) group defines selection priority.
+# Prices are USD per 1,000,000 tokens.
+
+[[models]]
+provider = "openai-responses-upstream"
+id = "gpt-4.1-mini"
+tier = "flash"
+context_window = 1000000
+max_output_tokens = 32768
+input_price_per_million_usd = 0.40
+output_price_per_million_usd = 1.60
+[models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = true
+upstream_state = true
+
+[[models]]
+provider = "openai-responses-upstream"
+id = "gpt-5"
+tier = "flagship"
+context_window = 400000
+max_output_tokens = 65536
+input_price_per_million_usd = 1.25
+output_price_per_million_usd = 10.00
+[models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = true
+upstream_state = true
+
+[[models]]
+provider = "anthropic-messages-upstream"
+id = "claude-haiku-4-5"
+tier = "flash"
+context_window = 200000
+max_output_tokens = 16384
+input_price_per_million_usd = 1.00
+output_price_per_million_usd = 5.00
+[models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = false
+upstream_state = true
+
+[[models]]
+provider = "anthropic-messages-upstream"
+id = "claude-opus-4-1"
+tier = "flagship"
+context_window = 200000
+max_output_tokens = 32768
+input_price_per_million_usd = 15.00
+output_price_per_million_usd = 75.00
+[models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = false
+upstream_state = true

@@ -1,0 +1,16 @@
+[package]
+name = "router-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless CLI binary for model-router gateway"
+
+[[bin]]
+name = "model-router-cli"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.7"
+router-core = { path = "../../crates/router-core" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "net"] }
+tracing = "0.1"

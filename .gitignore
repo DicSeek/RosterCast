@@ -1,0 +1,26 @@
+# Build & local artifacts
+/target/
+**/*.rs.bk
+
+# Desktop frontend artifacts
+/apps/router-desktop/node_modules/
+/apps/router-desktop/dist/
+/apps/router-desktop/src-tauri/target/
+
+# Local / personal configs and secrets (never commit real keys or local overrides)
+config.toml
+config.local.toml
+*.local.toml
+.env
+.env.*
+!.env.example
+
+# Generated evaluation / runtime outputs
+eval/results/
+*.log
+*.exe
+*.msi
+*.pdb
+
+# Python bytecode
+__pycache__/

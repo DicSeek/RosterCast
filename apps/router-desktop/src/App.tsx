@@ -1,0 +1,413 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { Layout, type NavTab } from "./components/Layout";
+import { api } from "./lib/tauri";
+import { withExplicitBasicRouting } from "./lib/types";
+import type {
+  AppSettings,
+  Config,
+  ConfigPayload,
+  GatewayStatus,
+  MetricsSummary,
+  MockDemoStatus,
+  RequestTelemetry,
+  RuntimeModeOverride,
+  SecretStatusItem,
+} from "./lib/types";
+import { ClientsPage } from "./pages/ClientsPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { ProvidersPage } from "./pages/ProvidersPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { SmartRoutesPage } from "./pages/SmartRoutesPage";
+import { TrafficPage } from "./pages/TrafficPage";
+
+const EMPTY_STATUS: GatewayStatus = {
+  running: false,
+  listen_addr: null,
+  configured_listen: "127.0.0.1:8787",
+  responses_enabled: true,
+  messages_enabled: true,
+  mode_override: "auto",
+  auto_route_target: "auto",
+  uptime_secs: null,
+  last_error: null,
+};
+
+const EMPTY_METRICS: MetricsSummary = {
+  total_requests: 0,
+  completed_requests: 0,
+  failed_requests: 0,
+  rejected_requests: 0,
+  cancelled_requests: 0,
+  flash_requests: 0,
+  flagship_requests: 0,
+  total_input_tokens: 0,
+  total_output_tokens: 0,
+  unknown_usage_requests: 0,
+  no_pricing_requests: 0,
+  total_actual_cost_usd: 0,
+  total_estimated_cost_usd: 0,
+  comparable_requests: 0,
+  comparable_actual_cost_usd: 0,
+  baseline_flagship_cost_usd: 0,
+  estimated_savings_usd: 0,
+  estimated_savings_pct: null,
+  cost_has_unknowns: false,
+};
+
+/** 界面只保留最近这么多条遥测；后端环形缓冲最多 500 条，导出诊断不受影响。 */
+const RECENT_TRAFFIC_LIMIT = 200;
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
+  const [status, setStatus] = useState<GatewayStatus>(EMPTY_STATUS);
+  const [config, setConfig] = useState<Config | null>(null);
+  const [diskDraft, setDiskDraft] = useState<Config | null>(null);
+  const [hasUnappliedChanges, setHasUnappliedChanges] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [applyBusy, setApplyBusy] = useState(false);
+  const [configPath, setConfigPath] = useState("");
+  const [secretStatuses, setSecretStatuses] = useState<SecretStatusItem[]>([]);
+  const [metrics, setMetrics] = useState<MetricsSummary>(EMPTY_METRICS);
+  const [requests, setRequests] = useState<RequestTelemetry[]>([]);
+  const [mockStatus, setMockStatus] = useState<MockDemoStatus>({
+    active: false,
+    mock_upstream_addr: null,
+    demo_token_hint: null,
+  });
+  const [appSettings, setAppSettings] = useState<AppSettings>({
+    close_to_tray: true,
+    autostart_gateway: true,
+    theme: "system",
+  });
+  const [trafficPaused, setTrafficPaused] = useState(false);
+  const [gatewayBusy, setGatewayBusy] = useState(false);
+  const [mockBusy, setMockBusy] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  const refreshSecrets = useCallback(async () => {
+    const secrets = await api.listSecretStatuses();
+    setSecretStatuses(secrets);
+  }, []);
+
+  const acceptConfigPayload = useCallback((payload: ConfigPayload) => {
+    const runtime = withExplicitBasicRouting({ ...payload.config, route_groups: payload.config.route_groups ?? [] });
+    const draft = payload.draft_config ? withExplicitBasicRouting({ ...payload.draft_config, route_groups: payload.draft_config.route_groups ?? [] }) : null;
+    // Keep editor props stable when only status/secrets changed.
+    setConfig((previous) => JSON.stringify(previous) === JSON.stringify(runtime) ? previous : runtime);
+    setDiskDraft((previous) => JSON.stringify(previous) === JSON.stringify(draft) ? previous : draft);
+    setHasUnappliedChanges(payload.has_unapplied_changes);
+    setDraftError(payload.draft_error);
+    setConfigPath(payload.config_path);
+    if (payload.load_warning) setBannerError(payload.load_warning);
+  }, []);
+
+  const refreshConfig = useCallback(async () => {
+    acceptConfigPayload(await api.getConfig());
+  }, [acceptConfigPayload]);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [st, cfgPayload, secs, met, reqs, mock, settings] =
+        await Promise.all([
+          api.getGatewayStatus(),
+          api.getConfig(),
+          api.listSecretStatuses(),
+          api.getMetricsSummary(),
+          api.getRecentRequests(RECENT_TRAFFIC_LIMIT),
+          api.getMockDemoStatus(),
+          api.getAppSettings(),
+        ]);
+      setStatus(st);
+      acceptConfigPayload(cfgPayload);
+      setSecretStatuses(secs);
+      setMetrics(met);
+      setRequests(reqs);
+      setMockStatus(mock);
+      setAppSettings(settings);
+    } catch (err) {
+      setBannerError(
+        err instanceof Error ? err.message : "无法连接到桌面 Rust 内核",
+      );
+    }
+  }, [acceptConfigPayload]);
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  // Apply theme class to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = (dark: boolean) => {
+      if (dark) root.classList.add("dark");
+      else root.classList.remove("dark");
+    };
+    if (appSettings.theme === "dark") {
+      apply(true);
+      return;
+    }
+    if (appSettings.theme === "light") {
+      apply(false);
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    apply(mq.matches);
+    const handler = (e: MediaQueryListEvent) => apply(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, [appSettings.theme]);
+
+  // Subscribe to Tauri backend real-time events.
+  // 用 ref 读取暂停状态，避免每次切换暂停都重订阅；
+  // cancelled 标志确保清理先于 listen Promise 完成时也能正确注销（不泄漏监听器）。
+  const trafficPausedRef = useRef(trafficPaused);
+  trafficPausedRef.current = trafficPaused;
+
+  useEffect(() => {
+    let cancelled = false;
+    const unlistens: Array<() => void> = [];
+    const track = (p: Promise<UnlistenFn>) => {
+      void p.then((fn) => {
+        if (cancelled) fn();
+        else unlistens.push(fn);
+      });
+    };
+    track(api.onStatusChanged((s) => setStatus(s)));
+    track(
+      api.onRequestCompleted((item) => {
+        if (!trafficPausedRef.current) {
+          setRequests((prev) => [item, ...prev].slice(0, RECENT_TRAFFIC_LIMIT));
+        }
+      }),
+    );
+    track(api.onMetricsUpdated((m) => setMetrics(m)));
+    return () => {
+      cancelled = true;
+      unlistens.forEach((fn) => fn());
+    };
+  }, []);
+
+  const handleToggleGateway = async () => {
+    setGatewayBusy(true);
+    setBannerError(null);
+    try {
+      const next = status.running
+        ? await api.stopGateway()
+        : await api.startGateway();
+      setStatus(next);
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : String(err));
+      const latest = await api.getGatewayStatus().catch(() => null);
+      if (latest) setStatus(latest);
+    } finally {
+      setGatewayBusy(false);
+    }
+  };
+
+  const handleChangeMode = async (mode: RuntimeModeOverride) => {
+    const next = await api.setRuntimeModeOverride(mode);
+    setStatus(next);
+  };
+
+  const handleStartMock = async () => {
+    setMockBusy(true);
+    setBannerError(null);
+    try {
+      const [gw, mock] = await api.startMockDemoMode();
+      setStatus(gw);
+      setMockStatus(mock);
+      await refreshConfig();
+      await refreshSecrets();
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMockBusy(false);
+    }
+  };
+
+  const handleStopMock = async () => {
+    setMockBusy(true);
+    setBannerError(null);
+    try {
+      const [gw, mock] = await api.stopMockDemoMode();
+      setStatus(gw);
+      setMockStatus(mock);
+      await refreshConfig();
+      await refreshSecrets();
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMockBusy(false);
+    }
+  };
+
+  const handleSaveDraft = async (nextConfig: Config) => {
+    setBannerError(null);
+    const explicit = withExplicitBasicRouting(nextConfig);
+    const nextStatus = await api.saveConfigDraft(explicit);
+    setStatus(nextStatus);
+    // Never promote an unapplied draft into the runtime-facing config.
+    await refreshConfig();
+    await refreshSecrets();
+  };
+
+  const handleSaveConfig = async (nextConfig: Config, replaceDiskDraft = false) => {
+    if (hasUnappliedChanges && !replaceDiskDraft) {
+      throw new Error("磁盘上有未应用草稿；请先点击顶部「应用到网关（热重载）」，避免用运行时旧配置覆盖草稿。");
+    }
+    setBannerError(null);
+    const explicit = withExplicitBasicRouting({ ...nextConfig, route_groups: nextConfig.route_groups ?? [] });
+    const res = await api.saveAndReloadConfig(explicit);
+    setStatus(res.status);
+    // Persistence/apply succeeded. A status refresh failure must not turn it
+    // into an apparent failed save that invites an unnecessary retry.
+    try {
+      await refreshConfig();
+      setMockStatus(await api.getMockDemoStatus());
+      await refreshSecrets();
+    } catch (error) {
+      setBannerError(`配置已保存并应用，但状态刷新失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    return res.warnings;
+  };
+
+  const handleApplyDiskDraft = async () => {
+    if (!diskDraft) return;
+    setApplyBusy(true);
+    try {
+      await handleSaveConfig(diskDraft, true);
+    } catch (error) {
+      setBannerError(`草稿未应用，网关仍保持原配置：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setApplyBusy(false);
+    }
+  };
+
+  const handleChangeAutoTarget = async (target: string) => {
+    setStatus(await api.setRuntimeAutoRouteTarget(target));
+  };
+
+  const handleSaveAppSettings = async (nextSettings: AppSettings) => {
+    const saved = await api.saveAppSettings(nextSettings);
+    setAppSettings(saved);
+  };
+
+  const handleToggleTheme = () => {
+    const order: AppSettings["theme"][] = ["system", "light", "dark"];
+    const next = order[(order.indexOf(appSettings.theme) + 1) % order.length];
+    void handleSaveAppSettings({ ...appSettings, theme: next });
+  };
+
+  return (
+    <Layout
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      status={status}
+      mockStatus={mockStatus}
+      theme={appSettings.theme}
+      onToggleTheme={handleToggleTheme}
+      onToggleGateway={handleToggleGateway}
+      gatewayBusy={gatewayBusy}
+    >
+      {bannerError && (
+        <div className="mx-auto mb-4 flex max-w-6xl items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+          <span>{bannerError}</span>
+          <button
+            type="button"
+            onClick={() => setBannerError(null)}
+            className="ml-4 font-semibold underline"
+          >
+            关闭
+          </button>
+        </div>
+      )}
+
+      {(hasUnappliedChanges || draftError) && (
+        <div role="status" className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100">
+          <div>
+            <strong>{draftError ? "磁盘草稿读取异常" : "磁盘草稿有未应用变更"}</strong>
+            <p className="mt-1">{draftError ?? "供应商与模型页编辑磁盘草稿；自定义智能路由、客户端接入与试测只使用网关当前快照。保存草稿不会热重载运行中网关。"}</p>
+            {mockStatus.active && <p className="mt-1">当前为离线模拟模式；成功应用磁盘草稿后会退出模拟模式。</p>}
+          </div>
+          <button type="button" disabled={applyBusy || gatewayBusy || !diskDraft || Boolean(draftError)} onClick={() => void handleApplyDiskDraft()}
+            className="shrink-0 rounded-lg bg-amber-700 px-3 py-2 font-semibold text-white hover:bg-amber-800 disabled:opacity-50">
+            {applyBusy ? "正在校验并应用…" : "应用到网关（热重载）"}
+          </button>
+        </div>
+      )}
+
+      {activeTab === "dashboard" && (
+        <DashboardPage
+          config={config}
+          status={status}
+          metrics={metrics}
+          mockStatus={mockStatus}
+          onChangeMode={handleChangeMode}
+          onChangeAutoTarget={handleChangeAutoTarget}
+          onStartMock={handleStartMock}
+          onStopMock={handleStopMock}
+          mockBusy={mockBusy}
+        />
+      )}
+
+      {activeTab === "providers" && config && (
+        <ProvidersPage
+          config={diskDraft ?? config}
+          secretStatuses={secretStatuses}
+          onSaveDraft={handleSaveDraft}
+          onSaveConfig={async (next) => {
+            await handleSaveConfig(next, true);
+          }}
+          onRefreshSecrets={refreshSecrets}
+        />
+      )}
+
+      {activeTab === "traffic" && (
+        <TrafficPage
+          requests={requests}
+          paused={trafficPaused}
+          onTogglePause={() => setTrafficPaused((p) => !p)}
+          onClear={async () => {
+            await api.clearRecentRequests();
+            setRequests([]);
+          }}
+        />
+      )}
+
+      {activeTab === "clients" && (
+        <ClientsPage
+          config={config}
+          tokenKeyName={config?.server.token_env ?? "ROUTER_LOCAL_TOKEN"}
+          tokenSource={config?.server.token_source ?? "env_or_keyring"}
+          secretStatuses={secretStatuses}
+          gatewayRunning={status.running}
+          mockActive={mockStatus.active}
+          onRefreshSecrets={refreshSecrets}
+        />
+      )}
+
+      {activeTab === "settings" && config && (
+        <SettingsPage
+          config={config}
+          configPath={configPath}
+          secretStatuses={secretStatuses}
+          gatewayRunning={status.running}
+          mockActive={mockStatus.active}
+          appSettings={appSettings}
+          onSaveConfig={async (next) => {
+            await handleSaveConfig(next);
+          }}
+          onSaveAppSettings={handleSaveAppSettings}
+          onRefreshSecrets={refreshSecrets}
+        />
+      )}
+
+      {activeTab === "smart-routes" && config && (
+        <SmartRoutesPage config={config} onSaveConfig={handleSaveConfig} />
+      )}
+    </Layout>
+  );
+}
+
+export default App;

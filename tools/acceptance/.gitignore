@@ -1,0 +1,9 @@
+session*.json
+real-config-*.json
+real-before.json
+real-after.json
+real-comparison.json
+acceptance.json
+failure.json
+*.png
+*.sha256

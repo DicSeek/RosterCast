@@ -1,0 +1,378 @@
+export type Protocol = "responses" | "messages";
+export type AuthMode = "bearer" | "x_api_key";
+export type Tier = "flash" | "flagship";
+export type ModelAlias = "auto" | "fast" | "strong";
+export type UnrecognizedModelPolicy = "reject" | "map_to_auto";
+export type SecretSource = "env_or_keyring" | "env" | "keyring";
+export type RuntimeModeOverride = "auto" | "force_flash" | "force_flagship";
+export type CostStatus =
+  | "estimated_only"
+  | "reconciled"
+  | "unknown_usage"
+  | "no_pricing";
+
+export interface GatewayStatus {
+  running: boolean;
+  listen_addr: string | null;
+  configured_listen: string;
+  responses_enabled: boolean;
+  messages_enabled: boolean;
+  mode_override: RuntimeModeOverride;
+  auto_route_target: string;
+  uptime_secs: number | null;
+  last_error: string | null;
+}
+
+export interface ServerConfig {
+  listen: string;
+  token_env: string;
+  token_source: SecretSource;
+  responses: boolean;
+  messages: boolean;
+  /** null = automatic (enabled when either upstream protocol is enabled). */
+  chat: boolean | null;
+  max_body_bytes: number;
+  max_concurrency: number;
+  connect_timeout_ms: number;
+  first_byte_timeout_ms: number;
+  stream_idle_timeout_ms: number;
+  request_timeout_ms: number;
+  /** 入站请求体读取时限；超时后拒绝请求并归还并发名额。 */
+  body_timeout_ms: number;
+  shutdown_grace_ms: number;
+}
+
+export interface ProviderConfig {
+  name: string;
+  base_url: string;
+  protocol: Protocol;
+  api_key_env: string;
+  secret_source: SecretSource;
+  auth_mode: AuthMode | null;
+  allow_insecure_loopback: boolean;
+  default_anthropic_version: string | null;
+  user_agent: string | null;
+}
+
+export interface ModelAvailabilityResult {
+  ok: boolean;
+  latency_ms: number;
+  reply_preview: string | null;
+  message: string;
+}
+
+export interface Capabilities {
+  text: boolean;
+  function_tools: boolean;
+  images: boolean;
+  structured_output: boolean;
+  upstream_state: boolean;
+}
+
+export interface ModelConfig {
+  provider: string;
+  id: string;
+  tier?: Tier | null;
+  context_window: number;
+  max_output_tokens: number;
+  capabilities: Capabilities;
+  input_price_per_million_usd: number | null;
+  output_price_per_million_usd: number | null;
+}
+
+export interface BasicRoutingConfig {
+  flash: RouteMember[];
+  flagship: RouteMember[];
+}
+
+export interface RoutingConfig {
+  basic_routing?: BasicRoutingConfig | null;
+  default_max_output_tokens: number;
+  max_request_cost_usd: number | null;
+  cross_provider_fallback_destinations: string[];
+  affinity_ttl_secs: number;
+  affinity_capacity: number;
+  max_connect_retries: number;
+  unrecognized_model_policy: UnrecognizedModelPolicy;
+  model_alias_map: Record<string, ModelAlias>;
+}
+
+export interface RouteMember {
+  provider: string;
+  id: string;
+}
+
+export type RouteCondition =
+  | { type: "keywords"; keywords: string[] }
+  | { type: "has_images" }
+  | { type: "input_length"; min: number | null; max: number | null }
+  | { type: "tool_error" }
+  | { type: "structured_output" };
+
+export interface RouteRule {
+  id: string;
+  name: string;
+  match_mode: "any" | "all";
+  conditions: RouteCondition[];
+  target: RouteMember;
+  fallback_members?: RouteMember[];
+}
+
+export interface MemberResponsibility {
+  member: RouteMember;
+  responsibility: string;
+}
+
+export interface AiRouteDraftRequest {
+  description: string;
+  members: RouteMember[];
+  orchestrator: RouteMember;
+  current_group: RouteGroup;
+}
+
+export interface AiRouteDraftResponse {
+  group: RouteGroup;
+  warnings: string[];
+}
+
+export type ClassifierMode = "after_rules" | "before_rules";
+export type ClassifierFallback = "fallback_to_rules_or_default" | "reject";
+
+export interface RouteClassifierConfig {
+  enabled: boolean;
+  model: RouteMember;
+  mode: ClassifierMode;
+  timeout_ms: number;
+  max_input_chars: number;
+  on_error: ClassifierFallback;
+  include_member_responsibilities: boolean;
+}
+
+export interface RouteGroup {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  members: RouteMember[];
+  rules: RouteRule[];
+  default_member: RouteMember;
+  default_fallbacks?: RouteMember[];
+  allow_member_fallback?: boolean;
+  on_no_match: "default" | "reject";
+  member_responsibilities?: MemberResponsibility[];
+  classifier?: RouteClassifierConfig | null;
+}
+
+export interface Config {
+  server: ServerConfig;
+  providers: ProviderConfig[];
+  models: ModelConfig[];
+  routing: RoutingConfig;
+  route_groups: RouteGroup[];
+}
+
+/** Convert a legacy tier-tagged config into an explicit editable draft. */
+export function withExplicitBasicRouting(config: Config): Config {
+  if (config.routing.basic_routing != null) return config;
+  const flash: RouteMember[] = [];
+  const flagship: RouteMember[] = [];
+  for (const model of config.models) {
+    const member = { provider: model.provider, id: model.id };
+    if (model.tier === "flash") flash.push(member);
+    else flagship.push(member);
+  }
+  return {
+    ...config,
+    routing: { ...config.routing, basic_routing: { flash, flagship } },
+  };
+}
+
+export interface ConfigPayload {
+  config: Config;
+  draft_config: Config | null;
+  has_unapplied_changes: boolean;
+  draft_error: string | null;
+  config_path: string;
+  load_warning: string | null;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  warnings: string[];
+  error: string | null;
+}
+
+export interface SaveConfigResult {
+  status: GatewayStatus;
+  warnings: string[];
+}
+
+export interface SecretStatusItem {
+  key_name: string;
+  configured: boolean;
+  source_used: string | null;
+  masked_preview: string | null;
+}
+
+export interface DiscoveredModel {
+  id: string;
+  display_name: string | null;
+  owned_by: string | null;
+  context_window: number | null;
+  max_output_tokens: number | null;
+}
+
+export interface GeneratedLocalToken extends SecretStatusItem {}
+
+export type PreviewInbound = "responses" | "messages" | "chat";
+
+export interface PreviewRouteInput {
+  inbound?: PreviewInbound;
+  protocol?: Protocol;
+  requested_model: string;
+  user_text: string;
+  prior_user_texts: string[];
+  simulate_tool_error: boolean;
+  require_images: boolean;
+  require_structured_output: boolean;
+  estimated_input_tokens?: number;
+}
+
+export interface PreviewRouteResult {
+  classifier_notice?: string | null;
+  ok: boolean;
+  resolved_alias: ModelAlias | null;
+  target_tier: Tier | null;
+  selected_model: string | null;
+  selected_provider: string | null;
+  route_group?: string | null;
+  matched_rule?: string | null;
+  reason_code: string;
+  estimated_cost_usd: number | null;
+  error_message: string | null;
+}
+
+export interface UsageStats {
+  input_tokens: number | null;
+  output_tokens: number | null;
+}
+
+export interface RequestTelemetry {
+  request_id: string;
+  timestamp_ms: number;
+  protocol: Protocol;
+  requested_model: string;
+  alias: ModelAlias;
+  target_tier: Tier | null;
+  actual_model: string | null;
+  provider: string | null;
+  reason_code: string;
+  route_group?: string | null;
+  matched_rule?: string | null;
+  attempts: number;
+  ttft_ms: number | null;
+  duration_ms: number;
+  status: string;
+  error_code: string | null;
+  usage: UsageStats;
+  estimated_cost_usd: number | null;
+  actual_cost_usd: number | null;
+  baseline_flagship_cost_usd: number | null;
+  cost_status: CostStatus;
+}
+
+export interface MetricsSummary {
+  total_requests: number;
+  completed_requests: number;
+  failed_requests: number;
+  rejected_requests: number;
+  cancelled_requests: number;
+  flash_requests: number;
+  flagship_requests: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  unknown_usage_requests: number;
+  no_pricing_requests: number;
+  total_actual_cost_usd: number;
+  total_estimated_cost_usd: number;
+  comparable_requests: number;
+  comparable_actual_cost_usd: number;
+  baseline_flagship_cost_usd: number;
+  estimated_savings_usd: number;
+  estimated_savings_pct: number | null;
+  cost_has_unknowns: boolean;
+}
+
+export interface MockDemoStatus {
+  active: boolean;
+  mock_upstream_addr: string | null;
+  demo_token_hint: string | null;
+}
+
+export interface ClientDetectionItem {
+  id: string;
+  name: string;
+  installed: boolean;
+  detected_detail: string;
+  required_protocol: Protocol;
+  endpoint_ready: boolean;
+  tiers_ready: boolean;
+  importable: boolean;
+  config_path: string | null;
+  imported: boolean;
+  has_backup: boolean;
+  /** 是否存在当前接入的元数据（即使备份已被手动删除）。 */
+  managed: boolean;
+  /** 客户端里写入的令牌是否仍与当前本机网关令牌一致。 */
+  auth_current: boolean;
+  /** 客户端配置当前指向的 Base URL；null 表示未配置自定义地址。 */
+  points_to: string | null;
+  /** 客户端当前选用的模型/别名（仅用于展示）。 */
+  model: string | null;
+}
+
+export interface ClientImportOutcome {
+  client_id: string;
+  config_path: string;
+  backup_path: string | null;
+  backup_created: boolean;
+  config_was_absent: boolean;
+  changes: string[];
+}
+
+export interface ClientRollbackOutcome {
+  client_id: string;
+  config_path: string;
+  /** 恢复所用的备份；null 表示没有备份，只移除了本网关写入的键。 */
+  restored_from: string | null;
+}
+
+export interface ClientAccessData {
+  detections: ClientDetectionItem[];
+  snippets: ClientSnippet[];
+}
+
+export interface ClientSnippet {
+  id: string;
+  title: string;
+  protocol: Protocol;
+  /** 协议的展示名，如 Messages、Responses、Chat Completions。 */
+  protocol_label: string;
+  base_url: string;
+  recommended_models: string[];
+  config_snippet: string;
+  notes: string;
+  rollback: string;
+}
+
+export interface AppSettings {
+  close_to_tray: boolean;
+  theme: "system" | "dark" | "light";
+  autostart_gateway: boolean;
+}
+
+export interface DiagnosticExportResult {
+  saved_path: string;
+  report_json: string;
+  sentinel_leaks_found: number;
+}
