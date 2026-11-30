@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::affinity::{AffinityLookup, AffinityStore, AffinityTarget};
 use crate::config::{Config, ModelAlias, ModelConfig, Protocol, Tier};
-use crate::routing::difficulty::assess_difficulty;
+use crate::routing::difficulty::assess_difficulty_with_policy;
 use crate::routing::{
     DifficultyInput, PreviewInbound, PreviewRouteInput, PreviewRouteResult, RequiredCapabilities,
     ResolvedCandidate, RouteError, RouteErrorKind, RoutePlan, RouteRequest, RuntimeModeOverride,
@@ -110,7 +110,10 @@ fn select_for_protocols(
                 (Tier::Flagship, false, "override_flagship".to_string())
             }
             RuntimeModeOverride::Auto => {
-                let decision = assess_difficulty(&req.difficulty);
+                let decision = assess_difficulty_with_policy(
+                    &req.difficulty,
+                    config.routing.difficulty_policy,
+                );
                 let escalate = decision.tier == Tier::Flash;
                 (decision.tier, escalate, decision.reason_code.to_string())
             }

@@ -29,6 +29,10 @@ body_timeout_ms = 300000
 shutdown_grace_ms = 5000
 
 [routing]
+# Base auto-routing difficulty policy: "balanced" (default), "conservative", or "cost_first".
+# Balanced routes clear lightweight requests to Flash and explicit/high-complexity work to Flagship.
+# Conservative defaults uncertain requests to Flagship; cost_first defaults them to Flash.
+difficulty_policy = "balanced"
 # Default output reservation injected only when client omits max_output_tokens / max_tokens.
 default_max_output_tokens = 4096
 # Optional per-request maximum estimated cost in USD (comment out to disable).
@@ -53,6 +57,13 @@ unrecognized_model_policy = "reject"
 # [routing.model_alias_map]
 # "gpt-4o-mini" = "fast"
 # "claude-3-5-haiku-latest" = "fast"
+
+# Route-group runtime classifier guidance (`[[route_groups]].classifier.mode`):
+# If omitted, mode defaults to "after_rules": local deterministic rules (including
+# difficulty conditions) run first, and the LLM classifier is called only on no match.
+# Explicit "before_rules" remains supported for existing configs; it calls the LLM
+# classifier first on each new unbound request, then falls back to deterministic rules
+# only if the classifier fails or does not decide. This adds latency and upstream cost.
 
 # --- Upstream Providers ---
 # `base_url` must be the protocol root including version segment (e.g. https://host.example/v1),

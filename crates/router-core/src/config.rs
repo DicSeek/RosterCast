@@ -11,8 +11,8 @@ use crate::secrets::{EnvSecretProvider, SecretProvider};
 mod route_groups;
 pub use route_groups::{
     ClassifierFallback, ClassifierMode, MemberResponsibility, RouteClassifierConfig,
-    RouteCondition, RouteGroup, RouteMatchMode, RouteMember, RouteNoMatch, RouteRule,
-    MAX_ROUTE_CONDITIONS, MAX_ROUTE_FALLBACKS, MAX_ROUTE_ID_BYTES, MAX_ROUTE_KEYWORDS,
+    RouteCondition, RouteDifficulty, RouteGroup, RouteMatchMode, RouteMember, RouteNoMatch,
+    RouteRule, MAX_ROUTE_CONDITIONS, MAX_ROUTE_FALLBACKS, MAX_ROUTE_ID_BYTES, MAX_ROUTE_KEYWORDS,
     MAX_ROUTE_KEYWORD_CHARS, MAX_ROUTE_RULES,
 };
 
@@ -337,6 +337,15 @@ impl ModelConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DifficultyPolicy {
+    Conservative,
+    #[default]
+    Balanced,
+    CostFirst,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BasicRoutingConfig {
@@ -349,6 +358,9 @@ pub struct BasicRoutingConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoutingConfig {
+    /// Deterministic heuristic used by automatic tier routing and difficulty rules.
+    #[serde(default)]
+    pub difficulty_policy: DifficultyPolicy,
     /// None is legacy inference; Some(empty) explicitly disables basic routing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basic_routing: Option<BasicRoutingConfig>,
@@ -393,6 +405,7 @@ impl RoutingConfig {
 impl Default for RoutingConfig {
     fn default() -> Self {
         Self {
+            difficulty_policy: DifficultyPolicy::default(),
             basic_routing: None,
             default_max_output_tokens: default_max_output_tokens(),
             max_request_cost_usd: None,
@@ -1055,11 +1068,16 @@ images = true
     fn legacy_max_retries_key_still_loads() {
         let legacy = format!("{}[routing]\nmax_retries = 3\n", valid_toml());
         let cfg = Config::from_toml_str(&legacy).unwrap();
+        assert_eq!(cfg.routing.difficulty_policy, DifficultyPolicy::Balanced);
         assert_eq!(cfg.routing.max_connect_retries, 3);
 
-        let modern = format!("{}[routing]\nmax_connect_retries = 2\n", valid_toml());
+        let modern = format!(
+            "{}[routing]\nmax_connect_retries = 2\ndifficulty_policy = \"cost_first\"\n",
+            valid_toml()
+        );
         let cfg = Config::from_toml_str(&modern).unwrap();
         assert_eq!(cfg.routing.max_connect_retries, 2);
+        assert_eq!(cfg.routing.difficulty_policy, DifficultyPolicy::CostFirst);
     }
 
     #[test]

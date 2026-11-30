@@ -8,6 +8,7 @@ import {
   TierBadge,
 } from "../components/Badges";
 import type { Protocol, RequestTelemetry, Tier } from "../lib/types";
+import { routingReasonLabel } from "../lib/routingReason";
 
 interface TrafficPageProps {
   requests: RequestTelemetry[];
@@ -71,7 +72,8 @@ const TrafficRow = memo(function TrafficRow({
         )}
       </td>
       <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
-        {r.reason_code}
+        <span className="font-sans">{routingReasonLabel(r.reason_code)}</span>
+        <span className="ml-1">({r.reason_code})</span>
         {classifierLabel(r) && <div className="font-sans font-semibold text-blue-700 dark:text-blue-300">{classifierLabel(r)}</div>}
         {r.reason_code.split(":")[3] === "fallback" && <div className="font-sans font-semibold text-amber-700 dark:text-amber-300">已触发组内备选回退</div>}
       </td>
@@ -276,7 +278,7 @@ export function TrafficPage({
               ["上游供应商", selected.provider ?? "无"],
               ["路由组", selected.route_group ?? "无"],
               ["命中规则", selected.matched_rule ?? (selected.reason_code === "state_affinity" ? "无（状态绑定优先）" : "无")],
-              ["原因码", selected.reason_code],
+              ["原因", `${routingReasonLabel(selected.reason_code)} (${selected.reason_code})`],
               ["LLM 分类器", classifierLabel(selected) ?? "未命中分类器"],
               ["组内备选回退", selected.reason_code.split(":")[3] === "fallback" ? "已触发（预检或连接未接受）" : "未触发"],
               ["尝试次数", String(selected.attempts)],

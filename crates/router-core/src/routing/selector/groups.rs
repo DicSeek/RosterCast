@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use crate::affinity::AffinityStore;
 use crate::config::{
-    Config, ModelAlias, Protocol, RouteCondition, RouteGroup, RouteMatchMode, RouteMember,
-    RouteNoMatch, RouteRule, Tier, MAX_ROUTE_FALLBACKS,
+    Config, DifficultyPolicy, ModelAlias, Protocol, RouteCondition, RouteDifficulty, RouteGroup,
+    RouteMatchMode, RouteMember, RouteNoMatch, RouteRule, Tier, MAX_ROUTE_FALLBACKS,
 };
 use crate::routing::classifier::ClassifierDecision;
 use crate::routing::{ResolvedCandidate, RouteError, RouteErrorKind, RoutePlan, RouteRequest};
@@ -29,8 +29,15 @@ pub(super) fn select_group_for_protocols(
     )
 }
 
-pub(crate) fn has_matching_rule(group: &RouteGroup, req: &RouteRequest) -> bool {
-    group.rules.iter().any(|rule| rule_matches(rule, req))
+pub(crate) fn has_matching_rule(
+    group: &RouteGroup,
+    req: &RouteRequest,
+    difficulty_policy: DifficultyPolicy,
+) -> bool {
+    group
+        .rules
+        .iter()
+        .any(|rule| rule_matches(rule, req, difficulty_policy))
 }
 
 pub(crate) fn select_group_with_classification(
@@ -76,7 +83,10 @@ pub(crate) fn select_group_with_classification(
         return Ok((plan, target.protocol));
     }
 
-    let matched = group.rules.iter().find(|rule| rule_matches(rule, &req));
+    let matched = group
+        .rules
+        .iter()
+        .find(|rule| rule_matches(rule, &req, config.routing.difficulty_policy));
     // LLM decisions use only the explicit group-wide default fallback list,
     // excluding the chosen primary. Never infer a tier or take unlisted members.
     let (member, fallbacks, matched_rule) = match (classification, matched) {
@@ -227,7 +237,7 @@ fn preflight_member(
     Ok((candidate, provider.protocol))
 }
 
-fn rule_matches(rule: &RouteRule, req: &RouteRequest) -> bool {
+fn rule_matches(rule: &RouteRule, req: &RouteRequest, difficulty_policy: DifficultyPolicy) -> bool {
     if rule.conditions.is_empty() {
         return false;
     }
@@ -235,15 +245,19 @@ fn rule_matches(rule: &RouteRule, req: &RouteRequest) -> bool {
         RouteMatchMode::Any => rule
             .conditions
             .iter()
-            .any(|condition| condition_matches(condition, req)),
+            .any(|condition| condition_matches(condition, req, difficulty_policy)),
         RouteMatchMode::All => rule
             .conditions
             .iter()
-            .all(|condition| condition_matches(condition, req)),
+            .all(|condition| condition_matches(condition, req, difficulty_policy)),
     }
 }
 
-fn condition_matches(condition: &RouteCondition, req: &RouteRequest) -> bool {
+fn condition_matches(
+    condition: &RouteCondition,
+    req: &RouteRequest,
+    difficulty_policy: DifficultyPolicy,
+) -> bool {
     match condition {
         RouteCondition::Keywords { keywords } => {
             let latest = req.difficulty.latest_user_text.to_lowercase();
@@ -261,9 +275,17 @@ fn condition_matches(condition: &RouteCondition, req: &RouteRequest) -> bool {
                 tool_results: req.difficulty.tool_results.clone(),
                 ..Default::default()
             };
-            super::assess_difficulty(&signals_only).reason_code == "tool_replan"
+            super::assess_difficulty_with_policy(&signals_only, difficulty_policy).reason_code
+                == "tool_replan"
         }
         RouteCondition::StructuredOutput => req.required_capabilities.structured_output,
+        RouteCondition::Difficulty { difficulty } => {
+            let decision = super::assess_difficulty_with_policy(&req.difficulty, difficulty_policy);
+            match difficulty {
+                RouteDifficulty::Simple => decision.tier == Tier::Flash,
+                RouteDifficulty::Complex => decision.tier == Tier::Flagship,
+            }
+        }
     }
 }
 

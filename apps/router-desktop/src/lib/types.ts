@@ -3,6 +3,7 @@ export type AuthMode = "bearer" | "x_api_key";
 export type Tier = "flash" | "flagship";
 export type ModelAlias = "auto" | "fast" | "strong";
 export type UnrecognizedModelPolicy = "reject" | "map_to_auto";
+export type DifficultyPolicy = "balanced" | "conservative" | "cost_first";
 export type SecretSource = "env_or_keyring" | "env" | "keyring";
 export type RuntimeModeOverride = "auto" | "force_flash" | "force_flagship";
 export type CostStatus =
@@ -86,6 +87,7 @@ export interface BasicRoutingConfig {
 }
 
 export interface RoutingConfig {
+  difficulty_policy?: DifficultyPolicy;
   basic_routing?: BasicRoutingConfig | null;
   default_max_output_tokens: number;
   max_request_cost_usd: number | null;
@@ -107,7 +109,8 @@ export type RouteCondition =
   | { type: "has_images" }
   | { type: "input_length"; min: number | null; max: number | null }
   | { type: "tool_error" }
-  | { type: "structured_output" };
+  | { type: "structured_output" }
+  | { type: "difficulty"; difficulty: "simple" | "complex" };
 
 export interface RouteRule {
   id: string;

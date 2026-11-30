@@ -31,6 +31,7 @@ function memberLabel(member: RouteMember, models: ModelConfig[]): string {
 function blankCondition(type: RouteCondition["type"]): RouteCondition {
   if (type === "keywords") return { type, keywords: [""] };
   if (type === "input_length") return { type, min: null, max: null };
+  if (type === "difficulty") return { type, difficulty: "simple" };
   return { type } as RouteCondition;
 }
 
@@ -162,12 +163,26 @@ function ConditionEditor({
         <option value="input_length">输入长度区间</option>
         <option value="tool_error">工具报错信号</option>
         <option value="structured_output">需要结构化输出</option>
+        <option value="difficulty">基础难度分类</option>
       </select>
       {condition.type === "keywords" && (
         <KeywordInput
           keywords={condition.keywords}
           onChange={(keywords) => onChange({ type: "keywords", keywords })}
         />
+      )}
+      {condition.type === "difficulty" && (
+        <select
+          aria-label="难度分类"
+          value={condition.difficulty}
+          onChange={(event) =>
+            onChange({ type: "difficulty", difficulty: event.target.value as "simple" | "complex" })
+          }
+          className={selectClass}
+        >
+          <option value="simple">简单（对应 Flash）</option>
+          <option value="complex">复杂（对应旗舰）</option>
+        </select>
       )}
       {condition.type === "input_length" && (
         <div className="flex items-center gap-1 text-xs">
@@ -201,7 +216,7 @@ function ConditionEditor({
           <span className="text-slate-500">字符</span>
         </div>
       )}
-      {condition.type !== "keywords" && condition.type !== "input_length" && (
+      {condition.type !== "keywords" && condition.type !== "input_length" && condition.type !== "difficulty" && (
         <span className="text-xs text-slate-500">请求信号满足时成立</span>
       )}
       <button

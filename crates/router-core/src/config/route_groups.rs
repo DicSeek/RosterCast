@@ -11,6 +11,13 @@ pub const MAX_ROUTE_CONDITIONS: usize = 16;
 pub const MAX_ROUTE_KEYWORDS: usize = 64;
 pub const MAX_ROUTE_KEYWORD_CHARS: usize = 256;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteDifficulty {
+    Simple,
+    Complex,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteMember {
@@ -48,6 +55,9 @@ pub enum RouteCondition {
     },
     ToolError,
     StructuredOutput,
+    Difficulty {
+        difficulty: RouteDifficulty,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -383,7 +393,8 @@ impl Config {
                         }
                         RouteCondition::HasImages
                         | RouteCondition::ToolError
-                        | RouteCondition::StructuredOutput => {}
+                        | RouteCondition::StructuredOutput
+                        | RouteCondition::Difficulty { .. } => {}
                     }
                 }
             }

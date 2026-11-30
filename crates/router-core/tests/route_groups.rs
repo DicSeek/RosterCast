@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use router_core::affinity::{AffinityKey, AffinityStore, AffinityTarget};
 use router_core::config::{
-    Config, ModelAlias, Protocol, RouteCondition, RouteGroup, RouteMatchMode, RouteMember,
-    RouteNoMatch, RouteRule, Tier, UnrecognizedModelPolicy, MAX_ROUTE_CONDITIONS,
+    Config, ModelAlias, Protocol, RouteCondition, RouteDifficulty, RouteGroup, RouteMatchMode,
+    RouteMember, RouteNoMatch, RouteRule, Tier, UnrecognizedModelPolicy, MAX_ROUTE_CONDITIONS,
     MAX_ROUTE_ID_BYTES, MAX_ROUTE_KEYWORDS, MAX_ROUTE_KEYWORD_CHARS, MAX_ROUTE_RULES,
 };
 use router_core::routing::selector::{
@@ -274,6 +274,12 @@ fn all_five_condition_types_and_any_all_are_deterministic() {
             }),
             RouteCondition::StructuredOutput => {
                 single.required_capabilities.structured_output = true
+            }
+            RouteCondition::Difficulty { difficulty } => {
+                single.difficulty.latest_user_text = match difficulty {
+                    RouteDifficulty::Simple => "你好".into(),
+                    RouteDifficulty::Complex => "请排查跨模块死锁".into(),
+                }
             }
         }
         assert_eq!(
@@ -794,6 +800,77 @@ fn legacy_alias_serialization_selection_and_preview_are_preserved() {
             .unwrap(),
         serde_json::from_str::<serde_json::Value>(legacy_json).unwrap()
     );
+}
+
+#[test]
+fn difficulty_condition_matches_any_all_and_offline_preview() {
+    let mut config = config();
+    config.route_groups[0].rules = vec![rule(
+        "simple-only",
+        vec![RouteCondition::Difficulty {
+            difficulty: RouteDifficulty::Simple,
+        }],
+        "third",
+    )];
+
+    let simple = request("你好");
+    let selected = select_group(&config, &simple).unwrap();
+    assert_eq!(selected.reason_code, "group:work:simple-only");
+    assert_eq!(selected.primary.model_id, "third");
+    assert_eq!(selected.target_tier, Tier::Flash);
+
+    let preview = preview_route_decision(
+        &config,
+        &affinity(),
+        RuntimeModeOverride::Auto,
+        &PreviewRouteInput {
+            protocol: Some(Protocol::Responses),
+            requested_model: "route/work".into(),
+            user_text: "你好".into(),
+            ..Default::default()
+        },
+    );
+    assert!(preview.ok);
+    assert_eq!(preview.matched_rule.as_deref(), Some("simple-only"));
+    assert_eq!(preview.target_tier, Some(Tier::Flash));
+
+    config.route_groups[0].rules[0].match_mode = RouteMatchMode::All;
+    config.route_groups[0].rules[0]
+        .conditions
+        .push(RouteCondition::HasImages);
+    let no_image = select_group(&config, &simple).unwrap();
+    assert_eq!(no_image.reason_code, "group:work:default");
+    let mut with_image = simple.clone();
+    with_image.required_capabilities.images = true;
+    assert_eq!(
+        select_group(&config, &with_image).unwrap().reason_code,
+        "group:work:simple-only"
+    );
+
+    config.route_groups[0].rules = vec![rule(
+        "complex-only",
+        vec![RouteCondition::Difficulty {
+            difficulty: RouteDifficulty::Complex,
+        }],
+        "large",
+    )];
+    let complex_preview = preview_route_decision(
+        &config,
+        &affinity(),
+        RuntimeModeOverride::Auto,
+        &PreviewRouteInput {
+            protocol: Some(Protocol::Responses),
+            requested_model: "route/work".into(),
+            user_text: "请排查跨模块死锁".into(),
+            ..Default::default()
+        },
+    );
+    assert!(complex_preview.ok);
+    assert_eq!(
+        complex_preview.matched_rule.as_deref(),
+        Some("complex-only")
+    );
+    assert_eq!(complex_preview.target_tier, Some(Tier::Flagship));
 }
 
 #[test]

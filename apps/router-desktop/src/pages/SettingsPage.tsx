@@ -12,6 +12,7 @@ import type {
   AppSettings,
   Config,
   DiagnosticExportResult,
+  DifficultyPolicy,
   ModelAlias,
   SecretSource,
   SecretStatusItem,
@@ -158,6 +159,29 @@ export function SettingsPage({
       <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-sm font-semibold">路由护栏与别名映射</h2>
         <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+          <label className="space-y-1">
+            <span className="text-[11px] text-slate-500">基础路由难度策略</span>
+            <select
+              value={draft.routing.difficulty_policy ?? "balanced"}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  routing: {
+                    ...draft.routing,
+                    difficulty_policy: e.target.value as DifficultyPolicy,
+                  },
+                })
+              }
+              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="balanced">均衡推荐（balanced）</option>
+              <option value="conservative">保守旗舰（conservative）</option>
+              <option value="cost_first">省钱优先（cost_first）</option>
+            </select>
+            <span className="block leading-relaxed text-slate-500">
+              均衡模式让日常短请求走 Flash，复杂/高风险任务及最近复杂上下文中的追问走旗舰；保守模式对未明确分类的请求默认旗舰；省钱优先默认走 Flash，仅在工具错误、未完成工具轮次、明确复杂信号或高复杂度时升旗舰。状态绑定与工具轮次安全护栏始终优先。
+            </span>
+          </label>
           <label className="space-y-1">
             <span className="text-[11px] text-slate-500">默认最大输出 Token</span>
             <input
