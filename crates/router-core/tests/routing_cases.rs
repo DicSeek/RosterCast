@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use router_core::affinity::{AffinityKey, AffinityStore, AffinityTarget};
 use router_core::config::{
-    BasicRoutingConfig, Config, ModelAlias, Protocol, RouteGroup, RouteMember, RouteNoMatch, Tier,
-    UnrecognizedModelPolicy,
+    BasicRoutingConfig, Config, DifficultyPolicy, ModelAlias, Protocol, RouteGroup, RouteMember,
+    RouteNoMatch, Tier, UnrecognizedModelPolicy,
 };
 use router_core::routing::selector::{
     preview_route_decision, select_route_plan, select_route_plan_for_model,
@@ -166,6 +166,46 @@ fn r01_simple_task_routes_flash_even_with_huge_system_prompt_and_many_tools() {
 }
 
 #[test]
+fn r01b_balanced_daily_requests_use_flash_and_policy_is_configurable() {
+    let cfg = test_config();
+    let affinity = AffinityStore::new(Duration::from_secs(60), 64);
+    for (text, reason) in [
+        ("1", "trivial_chat"),
+        ("你好", "trivial_chat"),
+        ("我交给你一个任务", "trivial_chat"),
+        ("把按钮文字改成保存", "simple_task"),
+        ("翻译 hello", "narrow_task"),
+        ("What is the past tense of go?", "simple_qa"),
+    ] {
+        let plan = select_route_plan(&cfg, &affinity, &base_req(ModelAlias::Auto, text)).unwrap();
+        assert_eq!(plan.target_tier, Tier::Flash, "{text}");
+        assert_eq!(plan.reason_code, reason, "{text}");
+    }
+
+    let mut conservative = cfg.clone();
+    conservative.routing.difficulty_policy = DifficultyPolicy::Conservative;
+    let cautious = select_route_plan(
+        &conservative,
+        &affinity,
+        &base_req(ModelAlias::Auto, "把按钮文字改成保存"),
+    )
+    .unwrap();
+    assert_eq!(cautious.target_tier, Tier::Flagship);
+
+    let mut cost_first = cfg;
+    cost_first.routing.difficulty_policy = DifficultyPolicy::CostFirst;
+    let request_text = "请先了解当前的情况和背景，我还没有确定具体方向，希望你给我一些建议并说明接下来可以怎样继续处理。".repeat(5);
+    let economical = select_route_plan(
+        &cost_first,
+        &affinity,
+        &base_req(ModelAlias::Auto, &request_text),
+    )
+    .unwrap();
+    assert_eq!(economical.target_tier, Tier::Flash);
+    assert_eq!(economical.reason_code, "cost_first_default");
+}
+
+#[test]
 fn r02_complex_replan_and_uncertain_tasks_route_flagship() {
     let cfg = test_config();
     let affinity = AffinityStore::new(Duration::from_secs(60), 64);
@@ -204,7 +244,7 @@ fn r02_complex_replan_and_uncertain_tasks_route_flagship() {
         vec!["排查间歇性测试失败的根因并制定跨文件修复计划".into()];
     let p_followup = select_route_plan(&cfg, &affinity, &req_short_followup).unwrap();
     assert_eq!(p_followup.target_tier, Tier::Flagship);
-    assert_eq!(p_followup.reason_code, "complex_task");
+    assert_eq!(p_followup.reason_code, "inherited_complex");
 }
 
 #[test]

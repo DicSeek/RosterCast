@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { formatUsd, TierBadge } from "../components/Badges";
 import { api } from "../lib/tauri";
+import { routingReasonLabel } from "../lib/routingReason";
 import type {
   Config,
   GatewayStatus,
@@ -495,7 +496,7 @@ export function DashboardPage({
                   <span className="text-slate-500">原因码</span>
                   <span className="inline-flex items-center gap-1 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[11px] dark:bg-slate-800">
                     <Zap className="h-3 w-3 text-amber-500" />
-                    {preview.reason_code}
+                    {routingReasonLabel(preview.reason_code)} <code className="font-mono text-[10px]">({preview.reason_code})</code>
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
@@ -508,7 +509,7 @@ export function DashboardPage({
             ) : (
               <div className="space-y-1.5 text-xs text-rose-600 dark:text-rose-400">
                 <div className="font-semibold">
-                  路由拒绝：{preview.reason_code}
+                  路由拒绝：{routingReasonLabel(preview.reason_code)} ({preview.reason_code})
                 </div>
                 <div>{preview.error_message}</div>
               </div>

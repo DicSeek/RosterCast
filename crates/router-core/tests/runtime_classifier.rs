@@ -16,8 +16,8 @@ use tokio::net::TcpListener;
 use router_core::affinity::{AffinityKey, AffinityStore, AffinityTarget};
 use router_core::config::{
     ClassifierFallback, ClassifierMode, Config, MemberResponsibility, ModelAlias, Protocol,
-    RouteClassifierConfig, RouteCondition, RouteGroup, RouteMatchMode, RouteMember, RouteNoMatch,
-    RouteRule, Tier,
+    RouteClassifierConfig, RouteCondition, RouteDifficulty, RouteGroup, RouteMatchMode,
+    RouteMember, RouteNoMatch, RouteRule, Tier,
 };
 use router_core::controller::GatewayController;
 use router_core::routing::classifier::{classify_for_route_group, ClassifierDecision};
@@ -397,6 +397,12 @@ fn classifier_validation_and_serde_defaults_cover_disabled_configs_too() {
         serde_json::from_value(json!({"model":member("classifier","judge")})).unwrap();
     assert!(!defaults.enabled);
     assert_eq!(defaults.mode, ClassifierMode::AfterRules);
+    let explicit_before: RouteClassifierConfig = serde_json::from_value(json!({
+        "model": member("classifier", "judge"),
+        "mode": "before_rules"
+    }))
+    .unwrap();
+    assert_eq!(explicit_before.mode, ClassifierMode::BeforeRules);
     assert_eq!(
         defaults.on_error,
         ClassifierFallback::FallbackToRulesOrDefault
@@ -472,6 +478,46 @@ fn classifier_validation_and_serde_defaults_cover_disabled_configs_too() {
         round_trip.route_groups[0].classifier,
         cfg.route_groups[0].classifier
     );
+
+    // Existing explicit `before_rules` configurations survive serialization and reload.
+    let mut before_config = cfg.clone();
+    before_config.route_groups[0]
+        .classifier
+        .as_mut()
+        .unwrap()
+        .mode = ClassifierMode::BeforeRules;
+    let before_toml = before_config.to_toml_string().unwrap();
+    assert!(before_toml.contains("mode = \"before_rules\""));
+    let before_round_trip = Config::from_toml_str(&before_toml).unwrap();
+    assert_eq!(
+        before_round_trip.route_groups[0]
+            .classifier
+            .as_ref()
+            .unwrap()
+            .mode,
+        ClassifierMode::BeforeRules
+    );
+}
+
+#[tokio::test]
+async fn after_rules_difficulty_condition_hit_skips_classifier_on_all_ingresses() {
+    let mock = Mock::new().await;
+    let mut cfg = config(mock.address, Protocol::Responses);
+    let rule = &mut cfg.route_groups[0].rules[0];
+    rule.id = "simple".into();
+    rule.name = "Simple request".into();
+    rule.conditions = vec![RouteCondition::Difficulty {
+        difficulty: RouteDifficulty::Simple,
+    }];
+    let (controller, base) = start(cfg).await;
+
+    for path in PATHS {
+        let (status, body) = send(&base, path, body_for(path, "你好")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_selection(&controller, "small", "simple", "group:work:simple");
+    }
+    assert_eq!(mock.classifier_calls().len(), 0);
+    controller.stop().await.unwrap();
 }
 
 #[tokio::test]

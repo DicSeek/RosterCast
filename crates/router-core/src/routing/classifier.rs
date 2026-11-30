@@ -58,7 +58,9 @@ pub async fn classify_for_route_group(
     else {
         return Ok(ClassifierDecision::Deterministic);
     };
-    if classifier.mode == ClassifierMode::AfterRules && has_matching_rule(group, req) {
+    if classifier.mode == ClassifierMode::AfterRules
+        && has_matching_rule(group, req, config.routing.difficulty_policy)
+    {
         return Ok(ClassifierDecision::Deterministic);
     }
     // Do not disclose text for a request that is already certain to fail its

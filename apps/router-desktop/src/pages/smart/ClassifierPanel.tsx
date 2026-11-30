@@ -2,9 +2,10 @@ import type { ClassifierFallback, ClassifierMode, ModelConfig, RouteClassifierCo
 
 const inputClass = "w-full rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950";
 
-export function ClassifierPanel({ value, models, onChange }: {
+export function ClassifierPanel({ value, models, hasDeterministicRules, onChange }: {
   value: RouteClassifierConfig | null | undefined;
   models: ModelConfig[];
+  hasDeterministicRules: boolean;
   onChange: (value: RouteClassifierConfig | null) => void;
 }) {
   const enabled = value?.enabled ?? false;
@@ -38,8 +39,8 @@ export function ClassifierPanel({ value, models, onChange }: {
         </label>
         <label className="space-y-1">触发时机
           <select aria-label="分类器触发时机" className={inputClass} value={value.mode} onChange={(event) => patch({ mode: event.target.value as ClassifierMode })}>
-            <option value="after_rules">先规则，未命中再分类（默认）</option>
-            <option value="before_rules">先分类，失败按容错策略处理</option>
+            <option value="after_rules">规则之后触发（推荐）— 先执行本地免费、零延迟的确定性规则，仅在规则未命中时调用 LLM 分类器</option>
+            <option value="before_rules">规则之前触发 — 每条未绑定的新请求都会先调用 LLM 分类器，仅在分类器失败或未决定时再回退确定性规则</option>
           </select>
         </label>
         <label className="space-y-1">失败策略
@@ -55,6 +56,18 @@ export function ClassifierPanel({ value, models, onChange }: {
           <input aria-label="分类器最大发送字符数" type="number" min={200} max={8000} step={1} className={inputClass} value={Number.isNaN(value.max_input_chars) ? "" : value.max_input_chars} onChange={(event) => patch({ max_input_chars: event.target.valueAsNumber })} />
         </label>
       </div>
+      {hasDeterministicRules && value.mode === "before_rules" && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100">
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">建议将分类器改为规则之后触发</p>
+            <p className="mt-1">当前路由组已配置确定性规则。除状态亲和性与预算保护等硬性保护提前处理外，每条未绑定的新请求都会先调用 LLM 分类器，增加额外延迟与费用，并绕过确定性规则优先匹配。改为规则之后触发后，仅在规则未命中时才调用分类器。</p>
+          </div>
+          <button type="button" aria-label="改为规则之后触发" onClick={() => patch({ mode: "after_rules" })}
+            className="shrink-0 rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 font-semibold text-amber-950 hover:bg-amber-200 dark:border-amber-600 dark:bg-amber-900 dark:text-amber-100 dark:hover:bg-amber-800">
+            改为规则之后触发
+          </button>
+        </div>
+      )}
       <p className="text-xs text-slate-500">失败回退先尝试确定性规则；仍未命中时遵循组内「无规则命中」策略（使用默认成员或拒绝），不绕过拒绝。</p>
       <label className="flex items-center gap-2 text-xs"><input aria-label="发送成员职责与规则名" type="checkbox" checked={value.include_member_responsibilities} onChange={(event) => patch({ include_member_responsibilities: event.target.checked })} />把成员职责与规则名发给分类器（默认开启）</label>
     </>}

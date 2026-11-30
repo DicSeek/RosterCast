@@ -1,6 +1,8 @@
 use super::*;
 use crate::mock_server::{build_mock_config, build_mock_secrets, MockServerManager};
-use router_core::config::{RouteCondition, RouteMatchMode, RouteNoMatch, RouteRule};
+use router_core::config::{
+    RouteCondition, RouteDifficulty, RouteMatchMode, RouteNoMatch, RouteRule,
+};
 use router_core::secrets::MapSecretProvider;
 
 fn request(config: &Config, model: usize) -> AiRouteDraftRequest {
@@ -119,9 +121,10 @@ async fn non_streaming_generation_uses_request_deadline_not_gateway_first_byte_t
     // not terminate this non-streaming control-plane request.
     cfg.server.first_byte_timeout_ms = 1;
     cfg.server.request_timeout_ms = 2_000;
-    let draft = generate_route_group_draft_with_config(
-        &cfg, &secrets, request(&cfg, cfg.models.len() - 1),
-    ).await.unwrap();
+    let draft =
+        generate_route_group_draft_with_config(&cfg, &secrets, request(&cfg, cfg.models.len() - 1))
+            .await
+            .unwrap();
     assert_eq!(draft.group.id, "work");
     assert_eq!(GENERATION_TIMEOUT, Duration::from_secs(300));
     mock.stop().await;
@@ -136,10 +139,18 @@ async fn invalid_group_id_is_rejected_before_secret_lookup_or_upstream_request()
         }
     }
     let cfg = crate::storage::default_starter_config();
-    for id in [String::new(), "Bad_Id".into(), "work group".into(), "中文".into(), "a".repeat(65)] {
+    for id in [
+        String::new(),
+        "Bad_Id".into(),
+        "work group".into(),
+        "中文".into(),
+        "a".repeat(65),
+    ] {
         let mut req = request(&cfg, 0);
         req.current_group.id = id;
-        let error = generate_route_group_draft_with_config(&cfg, &NoSecrets, req).await.unwrap_err();
+        let error = generate_route_group_draft_with_config(&cfg, &NoSecrets, req)
+            .await
+            .unwrap_err();
         assert!(error.contains("组 ID"), "{error}");
         assert!(!error.contains("AI 草案未通过规则校验"));
     }
@@ -174,6 +185,32 @@ fn content(req: &AiRouteDraftRequest) -> DraftContent {
             })
             .collect(),
     }
+}
+
+#[test]
+fn difficulty_conditions_are_documented_and_validated() {
+    let config = crate::storage::default_starter_config();
+    let req = request(&config, 0);
+    let prompt = build_prompt(&config, &req);
+    assert!(prompt.contains("difficulty"));
+    assert!(prompt.contains("simple 对应 Flash，complex 对应旗舰"));
+
+    let simple: RouteCondition =
+        serde_json::from_value(json!({"type":"difficulty","difficulty":"simple"})).unwrap();
+    assert_eq!(
+        simple,
+        RouteCondition::Difficulty {
+            difficulty: RouteDifficulty::Simple
+        }
+    );
+    assert!(serde_json::from_value::<RouteCondition>(
+        json!({"type":"difficulty","difficulty":"medium"})
+    )
+    .is_err());
+
+    let mut body = content(&req);
+    body.rules[0].conditions = vec![simple];
+    assert!(finalize_draft(&config, &req, body).is_ok());
 }
 
 #[tokio::test]

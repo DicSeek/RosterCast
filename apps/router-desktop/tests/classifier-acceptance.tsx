@@ -16,7 +16,7 @@ const config = {
   providers: ["offline", "judge-only"].map(name => ({ name, protocol: "responses", base_url: "http://127.0.0.1:1/v1", api_key_env: "MOCK_ONLY_KEY", secret_source: "env", auth_mode: "bearer", allow_insecure_loopback: true, default_anthropic_version: null, user_agent: null })),
   models: [...members, { provider: "judge-only", id: "judge" }, { provider: "offline", id: "non-text" }].map((m, i) => ({ ...m, tier: i === 1 ? "flagship" : "flash", context_window: 32000, max_output_tokens: 1000, capabilities: { text: i !== 3, images: true, function_tools: true, structured_output: true, upstream_state: true }, input_price_per_million_usd: null, output_price_per_million_usd: null })),
   routing: { model_alias_map: {}, max_connect_retries: 2, cross_provider_fallback_destinations: [] },
-  route_groups: [{ id: "work", name: "分类器离线验收", description: "组件合成证据，非原生 IPC", enabled: true, members, rules: [], default_member: members[0], on_no_match: "default" }],
+  route_groups: [{ id: "work", name: "分类器离线验收", description: "组件合成证据，非原生 IPC", enabled: true, members, rules: [{ id: "simple", name: "确定性轻量规则", match_mode: "any", conditions: [{ type: "keywords", keywords: ["simple"] }], target: members[0] }], default_member: members[0], on_no_match: "default" }],
 } as Config;
 let saved: Config | null = null;
 let previews = 0;

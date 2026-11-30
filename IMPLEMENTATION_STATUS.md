@@ -1,5 +1,22 @@
 # Implementation Status (V2.1)
 
+## 运行时语义分类器触发时机与防误配提示（2026-11-30）
+
+- 后端 `ClassifierMode` 默认已为 `after_rules`，字段缺失时由 Serde 默认补齐；未做配置迁移或覆盖，显式 `before_rules` 保持序列化、重载和运行行为。
+- 新开启分类器默认 after；下拉文案注明推荐原因，存在确定性规则且设置 before 时显示费用/延迟警告及快捷切换。说明中注明状态亲和性与预算硬保护的例外。
+- 新增覆盖默认、显式 before 往返、difficulty 规则 after 命中跨三种入口零分类调用的回归测试；当前验证结果和 Release 产物将在门禁完成后补记。
+
+## 基础难度分类器与自定义规则难度条件（2026-11-30，本轮交付）
+
+- **本阶段核心功能完成：是（离线 Rust/前端证据）**。`RoutingConfig.difficulty_policy` 新增 `balanced`（默认）、`conservative`、`cost_first` 三档；旧配置缺失字段时反序列化为 balanced。自动路由按硬护栏、最新输入轻量分类、长上下文/结构复杂度评分及最近两轮复杂上下文继承判定，保持工具错误、未完成工具轮次和状态亲和性安全边界；不记录用户提示词正文。
+- **分类行为**：balanced 下 `1`、`你好`、`我交给你一个任务`、`把按钮文字改成保存`、`翻译 hello`、简短语法问答走 Flash；明确复杂、复杂+窄冲突、长上下文、多文件/代码结构及复杂会话中的短追问走 Flagship。仅扫描 `prior_user_texts.rev().take(2)`，明确新窄任务不会被旧历史粘连。**长度本身不是判据**：`short_chat` 兜底要求同时满足「无任务动词、无工程名词、无代码块/文件引用、非指代式追问」，因此「实现一个分布式锁」这类短句仍走旗舰。原因码新增 `trivial_chat`、`simple_task`、`simple_qa`、`short_chat`、`inherited_complex`、`complex_and_narrow_conflict`、`long_context_complex`、`high_complexity`、`cost_first_default` 等，桌面预演/监控提供中文说明与原始码。
+- **自定义路由联动**：`RouteCondition::Difficulty { difficulty = "simple" | "complex" }` 可用于 any/all，分别复用同一判定结果的 Flash/Flagship；离线预演、RuleEditor 与 AI 草案提示/schema 校验均已接通，旧规则条件继续兼容。
+- **桌面与配置**：规则与系统设置新增三档策略选择器及中文说明；自定义规则编辑器新增基础难度条件；`config.example.toml` 补充配置注释。
+- **评测变更**：离线集由 46 扩展为 58 个用例，新增 10 个日常轻量、2 个策略差异用例；原 uncertain 中 7 个独立短/轻量用例预期从 Flagship 改为 Flash，明确复杂冲突与复杂权衡用例仍保持 Flagship。`critical_missed=0`。
+- **本轮实测**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --locked --all-targets -- -D warnings` 通过；`cargo test --workspace --locked --all-targets` 通过（Rust/桌面全部测试）；`cargo run -p router-core --example offline_eval --locked` 通过（58/58，critical_missed=0）；最终前端源码的 `npx --yes pnpm --dir apps/router-desktop run typecheck` 与 `run build` 均通过。此前长上下文测试 fixture 未达阈值的失败已修复，全量重跑通过；未放宽产品阈值或删除断言。
+- **隔离组件验收**：使用 `apps/router-desktop/target/difficulty-policy-acceptance.{html,tsx}` 合成配置与 mock IPC，实际操作 SettingsPage、SmartRoutesPage/RuleEditor 和 TrafficPage。旧配置缺策略时显示 balanced；三档逐一选择并核对保存参数；新建难度条件默认 simple，可改 complex，any/all 参数进入保存及预演候选配置；修改条件清除旧预演，重新挂载保留已保存的内存配置；预演与监控表/详情同时显示中文原因及原始码。原因映射定向核对包含合法规则 ID `fallback` 不误报备选回退、真正 `:fallback` 标记、状态绑定、未知码透传等六项。修正省钱优先说明，短追问继承仅适用于 balanced。隔离页交互期间捕获的新增运行错误为空；普通 Vite 根页既有 `transformCallback`/`invoke` 错误仍属非 Tauri 环境，不计作原生结果。上述组件证据只证明 React 编辑、参数传递和显示，不证明 Rust 选路、落盘或原生 IPC；实际选择器与离线预演行为由 Rust 测试证明。
+- **边界 / 延期**：未调用真实付费上游，未读取或修改真实客户端配置，未运行原生桌面 GUI 或真实客户端接入/断开，未重建本轮 Release 可执行文件或安装包，未提交/推送；这些不属于本轮离线核心链路证据。
+
 - **Current Phase (2026-11-29)**: 全局 `auto` 运行时目标、磁盘草稿/网关快照隔离、编排助手输出额度三项源码与桌面 Release 构建已完成。Rust 全目标编译、前端 typecheck/build 通过；按本轮要求未运行测试套件，未进行原生 IPC/真实上游/真实客户端验收。最新桌面产物与证据见本节，历史阶段的测试结果不作为本轮验证。
 - **Workspace**: `D:\AAA反重力\rust路由程序` (`Cargo.lock` & `apps/router-desktop/pnpm-lock.yaml` generated and locked).
 

@@ -8,8 +8,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use router_core::config::Tier;
-use router_core::routing::difficulty::assess_difficulty;
+use router_core::config::{DifficultyPolicy, Tier};
+use router_core::routing::difficulty::assess_difficulty_with_policy;
 use router_core::routing::{DifficultyInput, ToolResultSignal};
 
 #[derive(Deserialize)]
@@ -23,6 +23,8 @@ struct EvalCase {
     id: String,
     group: String,
     critical_hard: bool,
+    #[serde(default)]
+    difficulty_policy: DifficultyPolicy,
     expected_tier: String,
     system_prompt_chars: usize,
     mounted_tool_count: usize,
@@ -89,8 +91,8 @@ fn main() {
             mounted_tool_count: case.mounted_tool_count,
         };
 
-        let d1 = assess_difficulty(&input);
-        let d2 = assess_difficulty(&input);
+        let d1 = assess_difficulty_with_policy(&input, case.difficulty_policy);
+        let d2 = assess_difficulty_with_policy(&input, case.difficulty_policy);
         assert_eq!(d1, d2, "non-deterministic routing decision for {}", case.id);
 
         total += 1;
@@ -102,8 +104,8 @@ fn main() {
             entry.matched += 1;
         } else {
             eprintln!(
-                "MISMATCH {} ({}): expected {}, got {} (reason={})",
-                case.id, case.group, expected, d1.tier, d1.reason_code
+                "MISMATCH {} ({} policy={:?}): expected {}, got {} (reason={})",
+                case.id, case.group, case.difficulty_policy, expected, d1.tier, d1.reason_code
             );
             if case.critical_hard {
                 critical_missed += 1;

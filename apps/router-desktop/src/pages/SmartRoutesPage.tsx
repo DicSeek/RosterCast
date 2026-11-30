@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Plus, Route, Save, ShieldAlert, Trash2 } from "lucide-react";
 import { api } from "../lib/tauri";
+import { routingReasonLabel } from "../lib/routingReason";
 import { FallbackMemberEditor, RouteMemberSelect, RuleEditor } from "./smart/RuleEditor";
 import { AiDraftPanel } from "./smart/AiDraftPanel";
 import { ClassifierPanel } from "./smart/ClassifierPanel";
@@ -677,6 +678,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
             </section>
 
             <ClassifierPanel value={selected.classifier} models={models}
+              hasDeterministicRules={selected.rules.length > 0}
               onChange={(classifier) => updateSelected({ ...selected, classifier })} />
 
             {baseSelected && <AiDraftPanel
@@ -789,6 +791,9 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                     <span>组：{preview.route_group ?? `route/${selected.id}`}</span>
                     <span>规则：{preview.matched_rule ?? "无"}</span>
                     <span>目标成员：{preview.selected_provider ? `${preview.selected_provider}/` : ""}{preview.selected_model ?? "无"}</span>
+                  </div>
+                  <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    {routingReasonLabel(preview.reason_code)}
                   </div>
                   <div className="mt-1 font-mono text-[11px] text-slate-500">{preview.reason_code}</div>
                   {preview.error_message && <div className="mt-1 text-rose-700 dark:text-rose-300">{preview.error_message}</div>}
