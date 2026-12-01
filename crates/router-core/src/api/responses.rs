@@ -307,19 +307,21 @@ pub async fn handle_responses(
             usage: UsageStats::default(),
         };
         let mut resp = spawn_sse_relay(
-            state,
-            permit,
-            upstream_resp,
+            crate::api::common::StreamRelayContext {
+                state,
+                permit,
+                resp: upstream_resp,
+                requested_model: model_str,
+                alias,
+                plan: plan.clone(),
+                candidate,
+                attempts,
+                request_id: request_id.clone(),
+                started_at,
+                affinity_target: target_for_affinity,
+            },
             Protocol::Responses,
-            model_str,
-            alias,
-            plan.clone(),
-            candidate,
-            attempts,
-            request_id.clone(),
-            started_at,
             extractor,
-            target_for_affinity,
         );
         attach_router_headers(&mut resp, &request_id, &plan.reason_code, plan.target_tier);
         return Ok(resp);

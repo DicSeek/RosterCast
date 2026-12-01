@@ -1,23 +1,18 @@
 //! 流式：Responses SSE → Anthropic SSE 的翻译器与中继。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::Instant;
 
 use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use bytes::Bytes;
 use serde_json::Value;
-use tokio::sync::OwnedSemaphorePermit;
 
-use crate::affinity::{AffinityKey, AffinityTarget};
+use crate::affinity::AffinityKey;
 use crate::api::common::build_cost_summary;
 use crate::api::messages_bridge::response::{fold_output, read_usage};
 use crate::api::stream_end::{forward_sse, responses_finish_reason, End};
-use crate::api::AppState;
-use crate::config::{ModelAlias, Protocol};
-use crate::routing::{ResolvedCandidate, RoutePlan};
+use crate::config::Protocol;
 use crate::telemetry::{now_unix_ms, RequestTelemetry, TelemetryHub, UsageStats};
 
 fn sse_event(name: &str, value: &Value) -> String {
@@ -385,21 +380,23 @@ impl ResponsesToMessagesStream {
 // ---------------------------------------------------------------------------
 
 /// 启动翻译中继任务，并把 Anthropic SSE 响应返回给客户端。
-#[allow(clippy::too_many_arguments)]
 pub fn spawn_messages_stream(
-    state: Arc<AppState>,
-    permit: OwnedSemaphorePermit,
-    resp: reqwest::Response,
-    requested_model: String,
-    alias: ModelAlias,
-    plan: RoutePlan,
-    candidate: ResolvedCandidate,
-    attempts: usize,
-    request_id: String,
-    started_at: Instant,
+    ctx: crate::api::common::StreamRelayContext,
     input_estimate: u64,
-    affinity_target: AffinityTarget,
 ) -> Response {
+    let crate::api::common::StreamRelayContext {
+        state,
+        permit,
+        resp,
+        requested_model,
+        alias,
+        plan,
+        candidate,
+        attempts,
+        request_id,
+        started_at,
+        affinity_target,
+    } = ctx;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(16);
     let mut tr = ResponsesToMessagesStream::new(
         &format!("msg_{request_id}"),

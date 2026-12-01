@@ -4,22 +4,15 @@
 //! records telemetry when the stream ends. The translation itself lives in
 //! `chat_response::ChatStreamTranslator`.
 
-use std::sync::Arc;
-use std::time::Instant;
-
 use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use bytes::Bytes;
-use tokio::sync::OwnedSemaphorePermit;
 
-use crate::affinity::AffinityTarget;
 use crate::api::chat_response::{ChatStreamTranslator, StreamWire};
 use crate::api::common::build_cost_summary;
 use crate::api::stream_end::{forward_sse, End};
-use crate::api::AppState;
-use crate::config::{ModelAlias, Protocol};
-use crate::routing::{ResolvedCandidate, RoutePlan};
+use crate::config::Protocol;
 use crate::telemetry::{now_unix_ms, RequestTelemetry, TelemetryHub, UsageStats};
 
 fn usage_stats(usage: (u64, u64)) -> UsageStats {
@@ -31,21 +24,23 @@ fn usage_stats(usage: (u64, u64)) -> UsageStats {
 }
 
 /// Starts the relay task and returns the streaming response to the client.
-#[allow(clippy::too_many_arguments)]
 pub fn spawn_chat_stream(
-    state: Arc<AppState>,
-    permit: OwnedSemaphorePermit,
-    resp: reqwest::Response,
+    ctx: crate::api::common::StreamRelayContext,
     upstream_proto: Protocol,
-    requested_model: String,
-    alias: ModelAlias,
-    plan: RoutePlan,
-    candidate: ResolvedCandidate,
-    attempts: usize,
-    request_id: String,
-    started_at: Instant,
-    affinity_target: AffinityTarget,
 ) -> Response {
+    let crate::api::common::StreamRelayContext {
+        state,
+        permit,
+        resp,
+        requested_model,
+        alias,
+        plan,
+        candidate,
+        attempts,
+        request_id,
+        started_at,
+        affinity_target,
+    } = ctx;
     let wire = match upstream_proto {
         Protocol::Responses => StreamWire::Responses,
         Protocol::Messages => StreamWire::Messages,

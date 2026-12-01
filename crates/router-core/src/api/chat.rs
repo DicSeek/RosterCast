@@ -539,18 +539,20 @@ pub async fn handle_chat_completions(
 
     if is_stream {
         return Ok(crate::api::chat_stream::spawn_chat_stream(
-            state,
-            permit,
-            upstream_resp,
+            crate::api::common::StreamRelayContext {
+                state,
+                permit,
+                resp: upstream_resp,
+                requested_model: model_str,
+                alias,
+                plan,
+                candidate,
+                attempts,
+                request_id,
+                started_at,
+                affinity_target: target_for_affinity,
+            },
             upstream_proto,
-            model_str,
-            alias,
-            plan,
-            candidate,
-            attempts,
-            request_id,
-            started_at,
-            target_for_affinity,
         ));
     }
 

@@ -356,18 +356,20 @@ pub async fn handle_messages(
         // 跨协议流式：上游的 Responses SSE 由桥接翻译成 Anthropic SSE。
         if upstream_proto == Protocol::Responses {
             return Ok(spawn_messages_stream(
-                state,
-                permit,
-                upstream_resp,
-                model_str,
-                alias,
-                plan,
-                candidate,
-                attempts,
-                request_id,
-                started_at,
+                crate::api::common::StreamRelayContext {
+                    state,
+                    permit,
+                    resp: upstream_resp,
+                    requested_model: model_str,
+                    alias,
+                    plan,
+                    candidate,
+                    attempts,
+                    request_id,
+                    started_at,
+                    affinity_target: target_for_affinity,
+                },
                 estimated_input_tokens,
-                target_for_affinity,
             ));
         }
         let extractor = MessagesSseExtractor {
@@ -377,19 +379,21 @@ pub async fn handle_messages(
             active_signature_buf: None,
         };
         let mut resp = spawn_sse_relay(
-            state,
-            permit,
-            upstream_resp,
+            crate::api::common::StreamRelayContext {
+                state,
+                permit,
+                resp: upstream_resp,
+                requested_model: model_str,
+                alias,
+                plan: plan.clone(),
+                candidate,
+                attempts,
+                request_id: request_id.clone(),
+                started_at,
+                affinity_target: target_for_affinity,
+            },
             Protocol::Messages,
-            model_str,
-            alias,
-            plan.clone(),
-            candidate,
-            attempts,
-            request_id.clone(),
-            started_at,
             extractor,
-            target_for_affinity,
         );
         attach_router_headers(&mut resp, &request_id, &plan.reason_code, plan.target_tier);
         return Ok(resp);

@@ -543,22 +543,38 @@ pub trait SseMetadataExtractor: Send + 'static {
     fn finish_usage(&self) -> UsageStats;
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct StreamRelayContext {
+    pub state: Arc<AppState>,
+    pub permit: OwnedSemaphorePermit,
+    pub resp: reqwest::Response,
+    pub requested_model: String,
+    pub alias: crate::config::ModelAlias,
+    pub plan: RoutePlan,
+    pub candidate: ResolvedCandidate,
+    pub attempts: usize,
+    pub request_id: String,
+    pub started_at: Instant,
+    pub affinity_target: crate::affinity::AffinityTarget,
+}
+
 pub fn spawn_sse_relay<E: SseMetadataExtractor>(
-    state: Arc<AppState>,
-    permit: OwnedSemaphorePermit,
-    resp: reqwest::Response,
+    ctx: StreamRelayContext,
     protocol: Protocol,
-    requested_model: String,
-    alias: crate::config::ModelAlias,
-    plan: RoutePlan,
-    candidate: ResolvedCandidate,
-    attempts: usize,
-    request_id: String,
-    started_at: Instant,
     mut extractor: E,
-    target: crate::affinity::AffinityTarget,
 ) -> Response {
+    let StreamRelayContext {
+        state,
+        permit,
+        resp,
+        requested_model,
+        alias,
+        plan,
+        candidate,
+        attempts,
+        request_id,
+        started_at,
+        affinity_target: target,
+    } = ctx;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(16);
     let idle_timeout = state.upstream.stream_idle_timeout;
     let header_reason = HeaderValue::from_str(&plan.reason_code).ok();
