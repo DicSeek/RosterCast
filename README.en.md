@@ -6,6 +6,8 @@
 
 RosterCast is a local AI model routing gateway running on loopback (`127.0.0.1`). Sitting between your AI clients (Claude Desktop, Claude Code, Codex, Antigravity, OpenCode, and more) and your upstream model providers, it **automatically routes lightweight chat, translation, and polishing to fast, low-cost models while sending coding, debugging, architecture, and complex reasoning to flagship models**—or dispatches requests across your own custom role-based model teams.
 
+![RosterCast Desktop Dashboard](docs/assets/dashboard-preview.jpg)
+
 ---
 
 ## Key Features
