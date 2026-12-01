@@ -62,7 +62,9 @@ pub fn assess_difficulty_with_policy(
 
     // A failure report is troubleshooting even when it is a short sentence:
     // "这里有个 bug" / "it broke" carry no task verb but still need diagnosis.
-    if has_trouble && !is_trivial && !is_narrow {
+    // Narrow transforms on error text ("翻译这段报错") stay Flash, unless the
+    // prompt also carries explicit work/fix intent ("报错了，把日志提取出来修复").
+    if has_trouble && !is_trivial && (!is_narrow || asks_for_work) {
         return decision(Tier::Flagship, "troubleshooting");
     }
 
@@ -687,5 +689,17 @@ mod tests {
         });
         assert_eq!(error.tier, Tier::Flagship);
         assert_eq!(error.reason_code, "tool_replan");
+    }
+
+    #[test]
+    fn trouble_with_narrow_word_and_task_intent_stays_flagship_while_pure_translation_stays_flash()
+    {
+        let fix_with_extract = classify("接口报错了，把日志提取出来帮我修复");
+        assert_eq!(fix_with_extract.tier, Tier::Flagship);
+        assert_eq!(fix_with_extract.reason_code, "troubleshooting");
+
+        let pure_translate = classify("翻译这段报错信息：connection refused");
+        assert_eq!(pure_translate.tier, Tier::Flash);
+        assert_eq!(pure_translate.reason_code, "narrow_task");
     }
 }

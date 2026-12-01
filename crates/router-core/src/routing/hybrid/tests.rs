@@ -469,3 +469,46 @@ fn reliable_role_keeps_owner_when_primary_is_unavailable() {
         other => panic!("expected authorized fallback, got {other:?}"),
     }
 }
+
+#[test]
+fn chinese_compound_bie_words_do_not_trigger_false_negation_and_everyday_roles_route_accurately() {
+    let group = group();
+    let preflight = checks(&group);
+    // Compound words containing "别" ("分别", "区别", "识别", "特别", "级别") must NOT
+    // blank the rest of the clause as negation.
+    for prompt in [
+        "分别实现后端接口和单元测试",
+        "分析这两个架构的区别并重构鉴权模块",
+        "帮我识别一下日志里的内存泄漏原因",
+        "特别需要优化一下这条 SQL 查询性能",
+        "排查 P0 级别的性能瓶颈",
+        "帮我写一个 Rust 异步 HTTP 接口",
+    ] {
+        let (member_selected, _) =
+            selected(decide_hybrid_local(&group, &request(prompt), &preflight));
+        assert_eq!(member_selected, member("engineering"), "{prompt}");
+    }
+    // Standalone "别" negation must still work as before.
+    let (member_selected, _) = selected(decide_hybrid_local(
+        &group,
+        &request("别写代码，帮我润色邮件"),
+        &preflight,
+    ));
+    assert_eq!(member_selected, member("writing"));
+
+    // Everyday Chinese writing & greeting prompts route accurately.
+    for prompt in [
+        "帮我润色一下这段产品介绍",
+        "起草一份本周工作周报",
+        "帮我写一段发布说明",
+    ] {
+        let (member_selected, _) =
+            selected(decide_hybrid_local(&group, &request(prompt), &preflight));
+        assert_eq!(member_selected, member("writing"), "{prompt}");
+    }
+    for prompt in ["你好啊", "早上好", "辛苦了"] {
+        let (member_selected, _) =
+            selected(decide_hybrid_local(&group, &request(prompt), &preflight));
+        assert_eq!(member_selected, member("light"), "{prompt}");
+    }
+}

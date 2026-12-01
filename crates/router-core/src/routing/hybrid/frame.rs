@@ -136,6 +136,16 @@ fn transform_delimiter(text: &str) -> Option<usize> {
     None
 }
 
+fn is_standalone_chinese_bie(clause: &str, start: usize, end: usize) -> bool {
+    let prev = clause[..start].chars().next_back();
+    let next = clause[end..].chars().next();
+    let compound_prev = prev.is_some_and(|c| {
+        "区特分识级辨类差个告离判鉴甄性派国省市组班系科门种道辞送永惜阔久临话作拜挥吻".contains(c)
+    });
+    let compound_next = next.is_some_and(|c| "的人处名称号样致墅针具出开扭离过".contains(c));
+    !compound_prev && !compound_next
+}
+
 pub(super) fn instruction_frame(raw: &str, group: &RouteGroup) -> InstructionFrame {
     let mut frame = InstructionFrame {
         text: raw.to_owned(),
@@ -215,9 +225,14 @@ pub(super) fn instruction_frame(raw: &str, group: &RouteGroup) -> InstructionFra
             "不要", "别", "无需", "不用", "don't", "do not", "never", "not",
         ];
         let lower = clause.to_ascii_lowercase();
+        let lower_ref = lower.as_str();
         let negative = markers
             .iter()
-            .flat_map(|marker| spans(&lower, marker))
+            .flat_map(|marker| {
+                spans(lower_ref, marker).into_iter().filter(move |span| {
+                    *marker != "别" || is_standalone_chinese_bie(lower_ref, span.start, span.end)
+                })
+            })
             .min_by_key(|span| span.start);
         let Some(negative) = negative else {
             cleaned.push_str(clause);
