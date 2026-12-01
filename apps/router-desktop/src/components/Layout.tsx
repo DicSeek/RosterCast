@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity,
   Check,
   Copy,
   FlaskConical,
   LayoutDashboard,
+  Maximize2,
+  Minus,
   Moon,
   Play,
   Plug,
@@ -13,6 +16,7 @@ import {
   Settings,
   Square,
   Sun,
+  X,
 } from "lucide-react";
 import type {
   AppSettings,
@@ -115,7 +119,7 @@ export function Layout({
     <div className="flex h-screen w-screen overflow-hidden text-[#1f1b18] dark:text-[#f7f4f0]">
       {/* Left Navigation Sidebar (Warm macOS Sonoma/Sequoia vibrancy) */}
       <aside className="flex w-[236px] shrink-0 flex-col border-r border-white/60 bg-white/55 backdrop-blur-2xl dark:border-white/[0.08] dark:bg-[#1e1b19]/75">
-        <div className="flex h-16 items-center gap-3 px-4">
+        <div data-tauri-drag-region className="flex h-16 cursor-default select-none items-center gap-3 px-4">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-gradient-to-br from-[#ff7a45] via-[#f43f5e] to-[#7c3aed] text-white shadow-[0_4px_12px_rgba(244,63,94,0.34),inset_0_1px_0_rgba(255,255,255,0.4)]">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="6" cy="12" r="2.2" fill="currentColor" stroke="none" />
@@ -190,8 +194,8 @@ export function Layout({
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Persistent Top Status Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/60 bg-white/50 px-6 backdrop-blur-2xl dark:border-white/[0.08] dark:bg-[#1e1b19]/70">
+        {/* Persistent Top Status Bar (draggable custom titlebar) */}
+        <header data-tauri-drag-region className="flex h-14 shrink-0 select-none items-center justify-between border-b border-white/60 bg-white/50 pl-6 pr-3 backdrop-blur-2xl dark:border-white/[0.08] dark:bg-[#1e1b19]/70">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
               <span className="relative flex h-2.5 w-2.5">
@@ -241,7 +245,7 @@ export function Layout({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               disabled={gatewayBusy}
@@ -264,6 +268,36 @@ export function Layout({
                 </>
               )}
             </button>
+
+            <div className="ml-1 flex items-center gap-1 border-l border-black/[0.08] pl-2.5 dark:border-white/[0.1]">
+              <button
+                type="button"
+                title="最小化"
+                aria-label="最小化窗口"
+                onClick={() => void getCurrentWindow().minimize().catch(() => {})}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-black/[0.06] hover:text-stone-800 dark:text-stone-400 dark:hover:bg-white/[0.1] dark:hover:text-white"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="最大化 / 还原"
+                aria-label="最大化或还原窗口"
+                onClick={() => void getCurrentWindow().toggleMaximize().catch(() => {})}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-black/[0.06] hover:text-stone-800 dark:text-stone-400 dark:hover:bg-white/[0.1] dark:hover:text-white"
+              >
+                <Maximize2 className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                title="关闭"
+                aria-label="关闭窗口"
+                onClick={() => void getCurrentWindow().close().catch(() => {})}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-rose-500 hover:text-white dark:text-stone-400 dark:hover:bg-rose-500 dark:hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </header>
 

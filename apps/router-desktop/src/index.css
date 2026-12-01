@@ -14,12 +14,12 @@
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    background-color: #faf6f0;
+    background-color: #f8f7f5;
     background-image:
-      radial-gradient(at 88% 8%, rgba(255, 179, 128, 0.34) 0px, transparent 52%),
-      radial-gradient(at 12% 18%, rgba(255, 146, 139, 0.20) 0px, transparent 48%),
-      radial-gradient(at 78% 88%, rgba(147, 197, 253, 0.24) 0px, transparent 52%),
-      radial-gradient(at 15% 86%, rgba(253, 224, 158, 0.24) 0px, transparent 50%);
+      radial-gradient(at 88% 8%, rgba(255, 190, 145, 0.13) 0px, transparent 50%),
+      radial-gradient(at 12% 18%, rgba(255, 165, 160, 0.08) 0px, transparent 46%),
+      radial-gradient(at 78% 88%, rgba(165, 205, 255, 0.11) 0px, transparent 50%),
+      radial-gradient(at 15% 86%, rgba(253, 230, 180, 0.09) 0px, transparent 48%);
     background-attachment: fixed;
     color: #1f1b18;
     font-size: 13px;
