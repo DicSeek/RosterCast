@@ -174,6 +174,8 @@ pub struct ResolvedCandidate {
     pub provider: String,
     pub model_id: String,
     pub tier: Tier,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<crate::config::ReasoningEffort>,
     pub estimated_cost_usd: Option<f64>,
     pub input_price_per_million_usd: Option<f64>,
     pub output_price_per_million_usd: Option<f64>,

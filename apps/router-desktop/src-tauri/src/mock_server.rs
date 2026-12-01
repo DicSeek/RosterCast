@@ -169,6 +169,7 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 provider: "mock-responses".to_string(),
                 id: "mock-resp-flash".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 128_000,
                 max_output_tokens: 8_192,
                 capabilities: Capabilities {
@@ -185,6 +186,7 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 provider: "mock-responses".to_string(),
                 id: "mock-resp-flagship".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 256_000,
                 max_output_tokens: 16_384,
                 capabilities: Capabilities {
@@ -201,6 +203,7 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 provider: "mock-messages".to_string(),
                 id: "mock-msg-flash".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 128_000,
                 max_output_tokens: 8_192,
                 capabilities: Capabilities {
@@ -217,6 +220,7 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 provider: "mock-messages".to_string(),
                 id: "mock-msg-flagship".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 200_000,
                 max_output_tokens: 16_384,
                 capabilities: Capabilities {

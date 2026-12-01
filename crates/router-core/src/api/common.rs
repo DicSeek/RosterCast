@@ -409,6 +409,52 @@ pub fn map_call_error(protocol: Protocol, err: UpstreamCallError) -> GatewayErro
     }
 }
 
+/// Applies a per-model reasoning effort override when configured (`None` keeps
+/// the client-supplied reasoning parameters untouched).
+pub fn apply_reasoning_effort(
+    map: &mut serde_json::Map<String, Value>,
+    upstream_protocol: Protocol,
+    effort: Option<crate::config::ReasoningEffort>,
+) {
+    let Some(effort) = effort else {
+        return;
+    };
+    match upstream_protocol {
+        Protocol::Responses => {
+            let entry = map
+                .entry("reasoning".to_string())
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            if !entry.is_object() {
+                *entry = Value::Object(serde_json::Map::new());
+            }
+            if let Some(obj) = entry.as_object_mut() {
+                obj.insert("effort".to_string(), Value::String(effort.as_str().into()));
+            }
+        }
+        Protocol::Messages => {
+            if effort == crate::config::ReasoningEffort::None {
+                map.remove("thinking");
+                if let Some(Value::Object(cfg)) = map.get_mut("output_config") {
+                    cfg.remove("effort");
+                    if cfg.is_empty() {
+                        map.remove("output_config");
+                    }
+                }
+            } else {
+                let entry = map
+                    .entry("output_config".to_string())
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if !entry.is_object() {
+                    *entry = Value::Object(serde_json::Map::new());
+                }
+                if let Some(obj) = entry.as_object_mut() {
+                    obj.insert("effort".to_string(), Value::String(effort.as_str().into()));
+                }
+            }
+        }
+    }
+}
+
 #[allow(clippy::result_large_err)]
 pub async fn dispatch_with_retry<F>(
     state: &Arc<AppState>,
@@ -423,7 +469,7 @@ pub async fn dispatch_with_retry<F>(
     (GatewayError, Option<ResolvedCandidate>, usize),
 >
 where
-    F: FnMut(&str) -> Result<Vec<u8>, GatewayError>,
+    F: FnMut(&ResolvedCandidate) -> Result<Vec<u8>, GatewayError>,
 {
     let mut candidates = Vec::with_capacity(1 + plan.fallbacks.len());
     candidates.push(plan.primary.clone());
@@ -457,7 +503,7 @@ where
             }
             plan.target_tier = cand.tier;
         }
-        let body_bytes = match build_body(&cand.model_id) {
+        let body_bytes = match build_body(&cand) {
             Ok(b) => b,
             Err(e) => return Err((e, Some(cand), attempts)),
         };
@@ -769,5 +815,43 @@ mod tests {
             .expect("completed empty reply stays a success");
         assert_eq!(msg["content"][0]["text"], "");
         assert_eq!(msg["stop_reason"], "end_turn");
+    }
+
+    #[test]
+    fn apply_reasoning_effort_respects_follow_client_and_forces_when_configured() {
+        use crate::config::ReasoningEffort;
+        // 跟随客户端 (None)：保持原请求参数不变
+        let mut req = json!({ "model": "auto", "reasoning": { "effort": "low" } });
+        apply_reasoning_effort(req.as_object_mut().unwrap(), Protocol::Responses, None);
+        assert_eq!(req["reasoning"]["effort"], "low");
+
+        // 强制指定 (High)：覆盖 Responses 的 reasoning.effort
+        apply_reasoning_effort(
+            req.as_object_mut().unwrap(),
+            Protocol::Responses,
+            Some(ReasoningEffort::High),
+        );
+        assert_eq!(req["reasoning"]["effort"], "high");
+
+        // Messages 协议：None 时移除 thinking 与 output_config.effort，Xhigh 时写入 output_config.effort
+        let mut msg = json!({
+            "model": "auto",
+            "thinking": { "type": "enabled" },
+            "output_config": { "effort": "low" }
+        });
+        apply_reasoning_effort(
+            msg.as_object_mut().unwrap(),
+            Protocol::Messages,
+            Some(ReasoningEffort::None),
+        );
+        assert!(msg.get("thinking").is_none());
+        assert!(msg.get("output_config").is_none());
+
+        apply_reasoning_effort(
+            msg.as_object_mut().unwrap(),
+            Protocol::Messages,
+            Some(ReasoningEffort::Xhigh),
+        );
+        assert_eq!(msg["output_config"]["effort"], "xhigh");
     }
 }

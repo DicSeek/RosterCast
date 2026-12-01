@@ -590,6 +590,7 @@ fn evaluate_candidate(
         provider: model.provider.clone(),
         model_id: model.id.clone(),
         tier,
+        reasoning_effort: model.reasoning_effort,
         estimated_cost_usd,
         input_price_per_million_usd: pricing.map(|(i, _)| i),
         output_price_per_million_usd: pricing.map(|(_, o)| o),

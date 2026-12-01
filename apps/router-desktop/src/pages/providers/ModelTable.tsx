@@ -164,6 +164,7 @@ export function ModelTable({
                     m.output_price_per_million_usd != null
                       ? `$${m.input_price_per_million_usd}/$${m.output_price_per_million_usd} per 1M`
                       : "未配置单价"}
+                    {m.reasoning_effort ? ` · 推理: ${m.reasoning_effort}` : ""}
                   </span>
                 </div>
 
@@ -309,6 +310,33 @@ export function ModelTable({
                         }
                         className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono tabular-nums dark:border-slate-700 dark:bg-slate-950"
                       />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-slate-500">
+                        推理等级（默认跟随客户端，选中则强制覆盖）
+                      </span>
+                      <select
+                        value={m.reasoning_effort ?? ""}
+                        onChange={(e) =>
+                          onUpdate(idx, {
+                            reasoning_effort:
+                              e.target.value === ""
+                                ? null
+                                : (e.target.value as ModelConfig["reasoning_effort"]),
+                          })
+                        }
+                        className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                      >
+                        <option value="">跟随客户端 / 路由默认（原样透传）</option>
+                        <option value="none">强制关闭推理 (none)</option>
+                        <option value="low">强制低推理 (low)</option>
+                        <option value="medium">强制中推理 (medium)</option>
+                        <option value="high">强制高推理 (high)</option>
+                        <option value="xhigh">强制极高推理 (xhigh)</option>
+                      </select>
                     </label>
                   </div>
 

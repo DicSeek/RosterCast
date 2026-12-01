@@ -308,13 +308,27 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
     setFeedback(null);
   };
 
-  const deleteSelected = () => {
+  const deleteSelected = async () => {
     if (!selected) return;
-    if (!window.confirm(`确定删除路由组「${selected.name || selected.id}」？`)) return;
+    const deletedName = selected.name || selected.id;
+    if (!window.confirm(`确定删除路由组「${deletedName}」并立即生效？`)) return;
     const nextGroups = groups.filter((_, index) => index !== selectedIndex);
-    updateGroups(nextGroups);
-    setSelectedIndex(nextGroups.length ? Math.min(selectedIndex ?? 0, nextGroups.length - 1) : null);
+    const nextDraft = { ...draft, route_groups: nextGroups };
+    setSaving(true);
     setFeedback(null);
+    try {
+      await onSaveConfig(nextDraft);
+      setDraft(nextDraft);
+      setSelectedIndex(nextGroups.length ? Math.min(selectedIndex ?? 0, nextGroups.length - 1) : null);
+      setFeedback({ ok: true, text: `已删除路由组「${deletedName}」并保存生效。` });
+    } catch (error) {
+      setFeedback({
+        ok: false,
+        text: `删除失败（配置未改动）：${error instanceof Error ? error.message : String(error)}`,
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const updateMembers = (members: RouteMember[]) => {

@@ -240,16 +240,21 @@ pub async fn handle_messages(
             None
         },
         upstream_headers,
-        |model_id| {
+        |cand| {
             let mut body_val = match &translated_body {
                 Some(base) => Value::Object(base.clone()),
                 None => payload.clone(),
             };
             if let Some(map) = body_val.as_object_mut() {
-                map.insert("model".to_string(), Value::String(model_id.to_string()));
+                map.insert("model".to_string(), Value::String(cand.model_id.clone()));
                 if is_stream {
                     map.insert("stream".to_string(), Value::Bool(true));
                 }
+                crate::api::common::apply_reasoning_effort(
+                    map,
+                    upstream_proto,
+                    cand.reasoning_effort,
+                );
             }
             serde_json::to_vec(&body_val).map_err(|_| {
                 GatewayError::new(
@@ -734,10 +739,15 @@ pub async fn handle_count_tokens(
         "/messages/count_tokens",
         allowed_query,
         &headers,
-        |model_id| {
+        |cand| {
             let mut body_val = payload.clone();
             if let Some(map) = body_val.as_object_mut() {
-                map.insert("model".to_string(), Value::String(model_id.to_string()));
+                map.insert("model".to_string(), Value::String(cand.model_id.clone()));
+                crate::api::common::apply_reasoning_effort(
+                    map,
+                    Protocol::Messages,
+                    cand.reasoning_effort,
+                );
             }
             serde_json::to_vec(&body_val).map_err(|_| {
                 GatewayError::new(

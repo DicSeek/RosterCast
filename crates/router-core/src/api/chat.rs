@@ -426,12 +426,17 @@ pub async fn handle_chat_completions(
         endpoint,
         None,
         &empty_headers,
-        |model_id| {
+        |cand| {
             let mut body = base_body.clone();
-            body.insert("model".to_string(), Value::String(model_id.to_string()));
+            body.insert("model".to_string(), Value::String(cand.model_id.clone()));
             if is_stream {
                 body.insert("stream".to_string(), Value::Bool(true));
             }
+            crate::api::common::apply_reasoning_effort(
+                &mut body,
+                upstream_proto,
+                cand.reasoning_effort,
+            );
             serde_json::to_vec(&Value::Object(body)).map_err(|_| {
                 chat_error(
                     StatusCode::INTERNAL_SERVER_ERROR,

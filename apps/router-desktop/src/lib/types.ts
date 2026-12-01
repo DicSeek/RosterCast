@@ -70,10 +70,13 @@ export interface Capabilities {
   upstream_state: boolean;
 }
 
+export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh";
+
 export interface ModelConfig {
   provider: string;
   id: string;
   tier?: Tier | null;
+  reasoning_effort?: ReasoningEffort | null;
   context_window: number;
   max_output_tokens: number;
   capabilities: Capabilities;

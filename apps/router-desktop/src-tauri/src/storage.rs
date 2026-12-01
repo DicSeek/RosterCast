@@ -140,6 +140,7 @@ pub fn default_starter_config() -> Config {
                 provider: "openai-responses".to_string(),
                 id: "gpt-4.1-mini".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 1_000_000,
                 max_output_tokens: 32_768,
                 capabilities: Capabilities {
@@ -156,6 +157,7 @@ pub fn default_starter_config() -> Config {
                 provider: "openai-responses".to_string(),
                 id: "gpt-5".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 400_000,
                 max_output_tokens: 65_536,
                 capabilities: Capabilities {
@@ -172,6 +174,7 @@ pub fn default_starter_config() -> Config {
                 provider: "anthropic-messages".to_string(),
                 id: "claude-haiku-4-5".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 200_000,
                 max_output_tokens: 16_384,
                 capabilities: Capabilities {
@@ -188,6 +191,7 @@ pub fn default_starter_config() -> Config {
                 provider: "anthropic-messages".to_string(),
                 id: "claude-opus-4-1".to_string(),
                 tier: None,
+                reasoning_effort: None,
                 context_window: 200_000,
                 max_output_tokens: 32_768,
                 capabilities: Capabilities {

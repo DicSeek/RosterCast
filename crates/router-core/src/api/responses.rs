@@ -192,10 +192,15 @@ pub async fn handle_responses(
         "/responses",
         None,
         &empty_headers,
-        |model_id| {
+        |cand| {
             let mut body_val = payload.clone();
             if let Some(map) = body_val.as_object_mut() {
-                map.insert("model".to_string(), Value::String(model_id.to_string()));
+                map.insert("model".to_string(), Value::String(cand.model_id.clone()));
+                crate::api::common::apply_reasoning_effort(
+                    map,
+                    Protocol::Responses,
+                    cand.reasoning_effort,
+                );
             }
             serde_json::to_vec(&body_val).map_err(|_| {
                 GatewayError::new(
