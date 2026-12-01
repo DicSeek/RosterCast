@@ -23,10 +23,9 @@ interface SmartRoutesPageProps {
   onSaveConfig: (next: Config) => Promise<string[]>;
 }
 
-const inputClass =
-  "w-full rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950";
+const inputClass = "mac-input";
 const selectClass =
-  "rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800";
+  "rounded-lg border border-black/[0.1] bg-white px-2.5 py-1.5 text-[13px] text-[#1d1d1f] outline-none focus:border-[#007aff] dark:border-white/[0.12] dark:bg-[#2c2c2e] dark:text-[#f5f5f7]";
 
 function memberKey(member: RouteMember): string {
   return `${member.provider}::${member.id}`;
@@ -133,6 +132,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(
     normalized.route_groups.length ? 0 : null,
   );
+  const [activeSection, setActiveSection] = useState<"roles" | "advanced" | "preview">("roles");
   const [configurationCheck, setConfigurationCheck] = useState<{ key: string; warnings: string[]; error: string | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -430,16 +430,16 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   };
 
   return (
-    <fieldset disabled={saving || aiBusy} className="mx-auto min-w-0 max-w-7xl space-y-5 border-0 p-0">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-start gap-3">
-          <div className="rounded-lg bg-blue-100 p-2 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+    <fieldset disabled={saving || aiBusy} className="mx-auto min-w-0 max-w-6xl space-y-5 border-0 p-0">
+      <div className="mac-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#007aff]/10 text-[#007aff] dark:bg-[#0a84ff]/20 dark:text-[#64d2ff]">
             <Route className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-base font-semibold">自定义智能路由</h1>
+            <h1 className="text-[16px] font-semibold tracking-tight">智能路由</h1>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              本地优先分流（优先硬规则 → 本地职责分工 → 可选远程分类器 → 默认/拒绝），远程分类器默认关闭、按需启用。草案确认后仍需保存并应用。
+              把多个模型编成一个路由组，按任务类型在本地自动分流；远程分类器默认关闭，零额外费用。
             </p>
           </div>
         </div>
@@ -448,39 +448,39 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
           disabled={saving || !!pendingCandidate || aiBusy}
           data-testid="save-route-groups"
           onClick={() => void handleSave()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+          className="mac-btn-primary"
         >
           <Save className="h-3.5 w-3.5" />
-          {saving ? "保存中..." : "保存并应用"}
+          {saving ? "保存中..." : "保存并生效"}
         </button>
       </div>
 
       {feedback && (
         <div
-          className={`flex items-center gap-2 rounded-xl border p-3 text-xs ${
+          className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-xs font-medium ${
             feedback.ok
-              ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
-              : "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"
+              ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+              : "border-rose-500/25 bg-rose-500/10 text-rose-800 dark:text-rose-200"
           }`}
         >
-          {feedback.ok ? <Check className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
+          {feedback.ok ? <Check className="h-4 w-4 shrink-0" /> : <ShieldAlert className="h-4 w-4 shrink-0" />}
           <span>{feedback.text}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="h-fit rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-2 flex items-center justify-between px-1">
-            <h2 className="text-sm font-semibold">路由组</h2>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="mac-card h-fit p-3.5">
+          <div className="mb-2.5 flex items-center justify-between px-1">
+            <h2 className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">路由组</h2>
             <button
               type="button"
               onClick={addGroup}
-              className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700"
+              className="mac-btn-primary !px-2.5 !py-1 !text-xs"
             >
               <Plus className="h-3.5 w-3.5" /> 新建
             </button>
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {groups.map((group, index) => (
               <button
                 type="button"
@@ -490,14 +490,14 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                   setPreview(null);
                   setFeedback(null);
                 }}
-                className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
+                className={`w-full rounded-xl px-3 py-2.5 text-left transition-all ${
                   index === selectedIndex
-                    ? "border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40"
-                    : "border-transparent hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800"
+                    ? "bg-[#007aff]/10 text-[#007aff] dark:bg-[#0a84ff]/20 dark:text-[#64d2ff]"
+                    : "hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-semibold">{group.name || "未命名路由组"}</span>
+                  <span className="truncate text-[13px] font-semibold">{group.name || "未命名路由组"}</span>
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
                       group.enabled ? "bg-emerald-500" : "bg-slate-400"
@@ -505,55 +505,55 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                     title={group.enabled ? "已启用" : "已停用"}
                   />
                 </div>
-                <div className="mt-1 truncate font-mono text-[11px] text-slate-500">route/{group.id}</div>
-                <div className="mt-1 text-[11px] text-slate-400">
-                  {group.roles?.length ?? 0} 个职责 · {group.hard_rules?.length ?? 0} 条硬规则
+                <div className="mt-0.5 truncate font-mono text-[11px] opacity-75">route/{group.id}</div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {group.roles?.length ?? 0} 项分工 · {group.hard_rules?.length ?? 0} 条规则
                 </div>
               </button>
             ))}
             {groups.length === 0 && (
-              <div className="rounded-lg border border-dashed border-slate-200 px-3 py-8 text-center text-xs text-slate-400 dark:border-slate-700">
-                还没有自定义路由组
+              <div className="rounded-xl border border-dashed border-black/[0.1] px-3 py-8 text-center text-xs text-slate-400 dark:border-white/[0.12]">
+                还没有路由组，点右上角新建
               </div>
             )}
           </div>
         </aside>
 
         {selected ? (
-          <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
-              <div>
-                <div className="flex items-center gap-2">
+          <section className="mac-card space-y-5 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] pb-4 dark:border-white/[0.08]">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2.5">
                   <input
                     value={selected.name}
                     onChange={(event) => updateSelected({ ...selected, name: event.target.value })}
                     placeholder="路由组名称"
-                    className="border-0 bg-transparent p-0 text-base font-semibold outline-none focus:ring-0"
+                    className="border-0 bg-transparent p-0 text-[16px] font-semibold outline-none focus:ring-0"
                   />
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                       selected.enabled
-                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                        : "bg-slate-100 text-slate-500 dark:bg-slate-800"
+                        ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                        : "bg-black/[0.05] text-slate-500 dark:bg-white/[0.08]"
                     }`}
                   >
                     {selected.enabled ? "已启用" : "已停用"}
                   </span>
                 </div>
-                <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                  <code className="font-mono">route/{selected.id}</code>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <code className="rounded-md bg-black/[0.04] px-2 py-0.5 font-mono text-[11px] dark:bg-white/[0.07]">route/{selected.id}</code>
                   <button
                     type="button"
                     onClick={() => void copyExternalName()}
-                    className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] px-2 py-0.5 text-[11px] transition-colors hover:bg-black/[0.04] dark:border-white/[0.1] dark:hover:bg-white/[0.06]"
                   >
                     {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                    {copied ? "已复制" : "复制对外模型名"}
+                    {copied ? "已复制" : "复制模型名"}
                   </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+              <div className="flex items-center gap-2.5">
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
                   <input
                     type="checkbox"
                     checked={selected.enabled}
@@ -564,198 +564,232 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                 <button
                   type="button"
                   onClick={deleteSelected}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/40"
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> 删除
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-              <label className="space-y-1">
-                <span className="text-[11px] text-slate-500">组 ID（小写字母、数字、连字符）</span>
-                <input
-                  value={selected.id}
-                  onChange={(event) => {
-                    updateSelected({ ...selected, id: event.target.value.toLowerCase() });
-                  }}
-                  className={`font-mono ${inputClass}`}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[11px] text-slate-500">描述（保留用户原话）</span>
-                <textarea
-                  value={selected.description}
-                  onChange={(event) => updateSelected({ ...selected, description: event.target.value })}
-                  placeholder="这个路由组用于什么任务？"
-                  rows={2}
-                  className={inputClass}
-                />
-              </label>
+            {/* macOS Segmented Control */}
+            <div className="inline-flex rounded-xl bg-black/[0.05] p-1 dark:bg-white/[0.07]">
+              {(
+                [
+                  ["roles", `分工与成员 (${selected.roles?.length ?? 0})`],
+                  ["advanced", `规则与分类器${selectedHardRules.length ? ` (${selectedHardRules.length})` : ""}`],
+                  ["preview", "离线测试"],
+                ] as const
+              ).map(([tabId, label]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  onClick={() => setActiveSection(tabId)}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all ${
+                    activeSection === tabId
+                      ? "bg-white text-[#1d1d1f] shadow-sm dark:bg-[#3a3a3c] dark:text-white"
+                      : "text-slate-600 hover:text-[#1d1d1f] dark:text-slate-400 dark:hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-
-            <div className="space-y-1 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
-              <label className="flex items-center gap-2 font-medium">
-                <input type="checkbox" checked={selected.allow_member_fallback ?? false}
-                  onChange={(event) => updateSelected({ ...selected, allow_member_fallback: event.target.checked })} />
-                允许组内备选回退
-              </label>
-              <p className="text-slate-500">默认关闭。开启后仅在能力/上下文/预算/入站协议预检不通过或连接未建立时按序切同组显式备选；连接回退还受同协议、跨供应商授权与重试次数限制。429/5xx、连接已接受后的流式中断仍不重试；状态绑定绝不切成员。</p>
-            </div>
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold">组成员</h2>
-                  <p className="mt-0.5 text-[11px] text-slate-500">至少选择两个已配置模型；规则永远只会选择这里的成员。</p>
-                </div>
-                <label className="flex items-center gap-2 text-xs">
-                  <span className="text-slate-500">无规则命中</span>
-                  <select
-                    value={selected.on_no_match}
-                    onChange={(event) => updateSelected({ ...selected, on_no_match: event.target.value as "default" | "reject" })}
-                    className={selectClass}
-                  >
-                    <option value="default">使用默认成员</option>
-                    <option value="reject">拒绝请求</option>
-                  </select>
-                </label>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {models.map((model) => {
-                  const value = { provider: model.provider, id: model.id };
-                  const checked = selected.members.some((member) => memberKey(member) === memberKey(value));
-                  return (
-                    <label
-                      key={memberKey(value)}
-                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-                        checked
-                          ? "border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30"
-                          : "border-slate-200 dark:border-slate-700"
-                      }`}
-                    >
-                      <input type="checkbox" checked={checked} disabled={!!pendingCandidate} onChange={() => toggleMember(model)} />
-                      <span className="min-w-0 flex-1 truncate font-mono">{model.id}</span>
-                      <span className="shrink-0 text-[11px] text-slate-500">{model.provider}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <label className="flex max-w-md items-center gap-2 text-xs">
-                <span className="shrink-0 text-slate-500">默认成员</span>
-                <RouteMemberSelect
-                  value={selected.default_member}
-                  members={selected.members}
-                  models={models}
-                  onChange={(default_member) => updateSelected({ ...selected, default_member,
-                    default_fallbacks: selected.default_fallbacks?.filter((member) => memberKey(member) !== memberKey(default_member)),
-                  })}
-                />
-              </label>
-              {selected.allow_member_fallback && <FallbackMemberEditor
-                primary={selected.default_member} value={selected.default_fallbacks ?? []}
-                members={selected.members} models={models} label="默认备选成员"
-                onChange={(default_fallbacks) => updateSelected({ ...selected, default_fallbacks })} />}
-            </section>
 
             {configurationCheck && configurationCheck.key === configurationKey && (configurationCheck.error || configurationCheck.warnings.length > 0) && (
-              <div className={`rounded-lg border p-2.5 text-xs ${configurationCheck.error ? "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-200" : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"}`}>
+              <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${configurationCheck.error ? "border-rose-500/25 bg-rose-500/10 text-rose-800 dark:text-rose-200" : "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-200"}`}>
                 {configurationCheck.error && <p className="font-medium">{configurationCheck.error}</p>}
                 {configurationCheck.warnings.map((w, i) => <p key={i}>{w}</p>)}
               </div>
             )}
 
-            <RolePanel group={selected} config={previewDraft} onChange={updateSelected} />
+            {activeSection === "roles" && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-slate-500 dark:text-slate-400">组 ID（对外调用名：route/组ID）</span>
+                    <input
+                      value={selected.id}
+                      onChange={(event) => {
+                        updateSelected({ ...selected, id: event.target.value.toLowerCase() });
+                      }}
+                      className={`font-mono ${inputClass}`}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-500 dark:text-slate-400">备注说明（选填）</span>
+                    <input
+                      value={selected.description}
+                      onChange={(event) => updateSelected({ ...selected, description: event.target.value })}
+                      placeholder="例如：日常编码与写作自动分流"
+                      className={inputClass}
+                    />
+                  </label>
+                </div>
 
-            <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-700" open={selectedHardRules.length > 0}>
-              <summary className="cursor-pointer select-none text-sm font-semibold">
-                高级：优先硬规则（{selectedHardRules.length} 条）
-              </summary>
-              <div className="mt-3 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] text-slate-500">最先执行、从上到下匹配，适合 100% 确定的强制条件（如图片、结构化输出、显式关键词或动作交付物组合）。</p>
-                  <button
-                    type="button"
-                    onClick={() => updateHardRules([...selectedHardRules, blankRule(selected.members[0] ?? { provider: "", id: "" })])}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> 添加硬规则
+                <section className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-[14px] font-semibold">参与模型</h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">勾选至少 2 个模型，分流只会在这里面选。</p>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">无法判断时</span>
+                      <select
+                        value={selected.on_no_match}
+                        onChange={(event) => updateSelected({ ...selected, on_no_match: event.target.value as "default" | "reject" })}
+                        className={selectClass}
+                      >
+                        <option value="default">交给默认模型</option>
+                        <option value="reject">拒绝请求</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {models.map((model) => {
+                      const value = { provider: model.provider, id: model.id };
+                      const checked = selected.members.some((member) => memberKey(member) === memberKey(value));
+                      return (
+                        <label
+                          key={memberKey(value)}
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-xs transition-all ${
+                            checked
+                              ? "border-[#007aff]/35 bg-[#007aff]/[0.06] dark:border-[#0a84ff]/40 dark:bg-[#0a84ff]/12"
+                              : "border-black/[0.07] hover:bg-black/[0.02] dark:border-white/[0.08] dark:hover:bg-white/[0.04]"
+                          }`}
+                        >
+                          <input type="checkbox" checked={checked} disabled={!!pendingCandidate} onChange={() => toggleMember(model)} />
+                          <span className="min-w-0 flex-1 truncate font-mono font-medium">{model.id}</span>
+                          <span className="shrink-0 text-[11px] text-slate-400">{model.provider}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <label className="flex max-w-md items-center gap-2.5 pt-1 text-xs">
+                    <span className="shrink-0 text-slate-500 dark:text-slate-400">默认兜底模型</span>
+                    <RouteMemberSelect
+                      value={selected.default_member}
+                      members={selected.members}
+                      models={models}
+                      onChange={(default_member) => updateSelected({ ...selected, default_member,
+                        default_fallbacks: selected.default_fallbacks?.filter((member) => memberKey(member) !== memberKey(default_member)),
+                      })}
+                    />
+                  </label>
+                  {selected.allow_member_fallback && <FallbackMemberEditor
+                    primary={selected.default_member} value={selected.default_fallbacks ?? []}
+                    members={selected.members} models={models} label="默认备选成员"
+                    onChange={(default_fallbacks) => updateSelected({ ...selected, default_fallbacks })} />}
+                </section>
+
+                <div className="border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
+                  <RolePanel group={selected} config={previewDraft} onChange={updateSelected} />
+                </div>
+              </div>
+            )}
+
+            {activeSection === "advanced" && (
+              <div className="space-y-4">
+                <section className="mac-inset space-y-3 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-[14px] font-semibold">优先硬规则（{selectedHardRules.length} 条）</h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">最先匹配，适合 100% 确定的强制条件（如带图、结构化输出或固定关键词）。</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updateHardRules([...selectedHardRules, blankRule(selected.members[0] ?? { provider: "", id: "" })])}
+                      className="mac-btn-secondary !py-1 !text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> 添加规则
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    {selectedHardRules.map((rule, index) => (
+                      <RuleEditor
+                        key={index}
+                        hybrid
+                        rule={rule}
+                        index={index}
+                        total={selectedHardRules.length}
+                        models={models}
+                        members={selected.members}
+                        allowFallback={selected.allow_member_fallback ?? false}
+                        onChange={(next) => updateHardRules(selectedHardRules.map((item, i) => (i === index ? next : item)))}
+                        onMove={(direction) => {
+                          const destination = index + direction;
+                          if (destination < 0 || destination >= selectedHardRules.length) return;
+                          const nextRules = [...selectedHardRules];
+                          [nextRules[index], nextRules[destination]] = [nextRules[destination], nextRules[index]];
+                          updateHardRules(nextRules);
+                        }}
+                        onRemove={() => updateHardRules(selectedHardRules.filter((_, i) => i !== index))}
+                      />
+                    ))}
+                    {selectedHardRules.length === 0 && <p className="rounded-xl border border-dashed border-black/[0.1] p-4 text-center text-xs text-slate-400 dark:border-white/[0.12]">暂无优先硬规则，请求将直接进入任务分工判定。</p>}
+                  </div>
+                </section>
+
+                <div className="mac-inset space-y-1 p-4 text-xs">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold">
+                    <input type="checkbox" checked={selected.allow_member_fallback ?? false}
+                      onChange={(event) => updateSelected({ ...selected, allow_member_fallback: event.target.checked })} />
+                    允许同组故障转移（默认关闭）
+                  </label>
+                  <p className="text-slate-500 dark:text-slate-400">仅在主模型不满足能力/上下文要求或无法建立连接时，按顺序切到已配置的同组备选模型；不会对 429/5xx 盲目重试。</p>
+                </div>
+
+                <ClassifierPanel value={selected.classifier} models={models}
+                  onChange={(classifier) => updateSelected({ ...selected, classifier })} />
+
+                {baseSelected && <AiDraftPanel
+                  config={draft} base={baseSelected} candidate={pendingCandidate}
+                  instruction={aiInstruction} onInstruction={setAiInstruction}
+                  assistant={assistant} onAssistant={setAssistantKey}
+                  busy={aiBusy} waitWarning={aiWaitWarning} consent={aiConsent} onConsent={setAiConsent}
+                  warnings={aiWarnings} onGenerate={() => void generateAiDraft()}
+                  onAccept={acceptAiDraft}
+                  onDiscard={() => { setAiCandidate(null); candidateContext.current = null; setAiWarnings([]); }}
+                />}
+              </div>
+            )}
+
+            {activeSection === "preview" && (
+              <section className="space-y-3.5">
+                <div>
+                  <h2 className="text-[14px] font-semibold">离线路由测试</h2>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">使用当前草稿在本地模拟分流结果，不写磁盘、不发网络请求。</p>
+                  {selected.classifier?.enabled && <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">提示：离线测试仅演练本地规则与分工，不会调用远程分类器。</p>}
+                </div>
+                <textarea
+                  value={previewText}
+                  onChange={(event) => setPreviewText(event.target.value)}
+                  rows={3}
+                  placeholder="输入一句平时会发的提问，例如：帮我修复这段 Rust 报错并解释原因"
+                  className={inputClass}
+                />
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="flex items-center gap-1.5">
+                    <span className="text-slate-500">协议</span>
+                    <select value={previewProtocol} onChange={(event) => setPreviewProtocol(event.target.value as PreviewInbound)} className={selectClass}>
+                      <option value="responses">Responses</option>
+                      <option value="messages">Messages</option>
+                      <option value="chat">Chat Completions</option>
+                    </select>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={previewImages} onChange={(event) => setPreviewImages(event.target.checked)} />含图片</label>
+                  <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={previewToolError} onChange={(event) => setPreviewToolError(event.target.checked)} />工具报错</label>
+                  <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={previewStructured} onChange={(event) => setPreviewStructured(event.target.checked)} />结构化输出</label>
+                  <button type="button" disabled={previewBusy} onClick={() => void runPreview()} className="mac-btn-primary ml-auto">
+                    {previewBusy ? "测试中..." : "运行测试"}
                   </button>
                 </div>
-                <div className="space-y-3">
-                  {selectedHardRules.map((rule, index) => (
-                    <RuleEditor
-                      key={index}
-                      hybrid
-                      rule={rule}
-                      index={index}
-                      total={selectedHardRules.length}
-                      models={models}
-                      members={selected.members}
-                      allowFallback={selected.allow_member_fallback ?? false}
-                      onChange={(next) => updateHardRules(selectedHardRules.map((item, i) => (i === index ? next : item)))}
-                      onMove={(direction) => {
-                        const destination = index + direction;
-                        if (destination < 0 || destination >= selectedHardRules.length) return;
-                        const nextRules = [...selectedHardRules];
-                        [nextRules[index], nextRules[destination]] = [nextRules[destination], nextRules[index]];
-                        updateHardRules(nextRules);
-                      }}
-                      onRemove={() => updateHardRules(selectedHardRules.filter((_, i) => i !== index))}
-                    />
-                  ))}
-                  {selectedHardRules.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400 dark:border-slate-700">暂无优先硬规则，将直接进入本地职责匹配。</p>}
-                </div>
-              </div>
-            </details>
-
-            <ClassifierPanel value={selected.classifier} models={models}
-              onChange={(classifier) => updateSelected({ ...selected, classifier })} />
-
-            {baseSelected && <AiDraftPanel
-              config={draft} base={baseSelected} candidate={pendingCandidate}
-              instruction={aiInstruction} onInstruction={setAiInstruction}
-              assistant={assistant} onAssistant={setAssistantKey}
-              busy={aiBusy} waitWarning={aiWaitWarning} consent={aiConsent} onConsent={setAiConsent}
-              warnings={aiWarnings} onGenerate={() => void generateAiDraft()}
-              onAccept={acceptAiDraft}
-              onDiscard={() => { setAiCandidate(null); candidateContext.current = null; setAiWarnings([]); }}
-            />}
-
-            <section className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <div>
-                <h2 className="text-sm font-semibold">路由预演</h2>
-                {selected.classifier?.enabled && <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">当前为离线确定性预演，未调用运行时 LLM 分类器</p>}
-                <p className="mt-0.5 text-[11px] text-slate-500">预演使用当前草稿，不写入磁盘或调用上游，也不模拟状态绑定。真实请求若有状态/未完成工具轮次绑定，会先保持组内原模型（state_affinity），不评估规则；工具报错也不能越过绑定。</p>
-              </div>
-              <textarea
-                value={previewText}
-                onChange={(event) => setPreviewText(event.target.value)}
-                rows={3}
-                placeholder="输入一段示例任务，例如：请修复这段 Rust 代码并解释原因"
-                className={inputClass}
-              />
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <label className="flex items-center gap-1.5">
-                  <span className="text-slate-500">入站协议</span>
-                  <select value={previewProtocol} onChange={(event) => setPreviewProtocol(event.target.value as PreviewInbound)} className={selectClass}>
-                    <option value="responses">Responses</option>
-                    <option value="messages">Messages</option>
-                    <option value="chat">Chat Completions</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-1.5"><input type="checkbox" checked={previewImages} onChange={(event) => setPreviewImages(event.target.checked)} />含图片</label>
-                <label className="flex items-center gap-1.5"><input type="checkbox" checked={previewToolError} onChange={(event) => setPreviewToolError(event.target.checked)} />工具报错</label>
-                <label className="flex items-center gap-1.5"><input type="checkbox" checked={previewStructured} onChange={(event) => setPreviewStructured(event.target.checked)} />结构化输出</label>
-                <button type="button" disabled={previewBusy} onClick={() => void runPreview()} className="ml-auto rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white">
-                  {previewBusy ? "预演中..." : "运行预演"}
-                </button>
-              </div>
-              {preview && previewForKey === previewKey && <PreviewDecision result={preview} group={selected} />}
-            </section>
+                {preview && previewForKey === previewKey && <PreviewDecision result={preview} group={selected} />}
+              </section>
+            )}
           </section>
         ) : (
-          <div className="flex min-h-[420px] items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white text-center text-xs text-slate-400 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div><Route className="mx-auto mb-2 h-8 w-8" /><p>新建一个路由组开始配置</p></div>
+          <div className="mac-card flex min-h-[420px] items-center justify-center text-center text-xs text-slate-400">
+            <div><Route className="mx-auto mb-2.5 h-8 w-8 opacity-40" /><p>点击左侧「新建」创建第一个路由组</p></div>
           </div>
         )}
       </div>

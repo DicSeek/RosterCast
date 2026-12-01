@@ -1,6 +1,6 @@
 import type { Config, ModelConfig, RouteGroup, RouteRule } from "../../lib/types";
 
-const inputClass = "w-full rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950";
+const inputClass = "mac-input";
 
 export function ruleSummary(rule: RouteRule, index: number): string {
   const conditions = rule.conditions.map((condition) => {
@@ -65,42 +65,42 @@ export function AiDraftPanel({ config, base, candidate, instruction, onInstructi
   const currentRules = content(base);
   const classifierBoundary = base.classifier ? { enabled: base.classifier.enabled, max_input_chars: base.classifier.max_input_chars, timeout_ms: base.classifier.timeout_ms, on_error: base.classifier.on_error } : null;
   const changed = candidate && JSON.stringify(currentRules) !== JSON.stringify(content(candidate));
-  return <section className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900 dark:bg-blue-950/20" aria-label="AI 编排助手">
-    <h2 className="text-sm font-semibold">AI 生成 / 修改草案</h2>
-    <p className="text-xs text-slate-500">AI 只生成草案，不会保存或应用；下方表单可编辑独立候选并离线预演。分开生成硬规则、职责与有限本地特征、成对正反例及未命中策略；不会自动开启远程或回退。缺少可靠本地证据时应保留未定，不能把未知解释为简单；样例仅做回归，不改变权重。</p>
-    <label className="block space-y-1 text-xs">本次自然语言规则要求（确认采用后原文存入 description）
-      <textarea aria-label="自然语言规则要求" value={instruction} onChange={(e) => onInstruction(e.target.value)} rows={3} maxLength={16000} placeholder="例如：翻译交给 A；或修改已有规则：把翻译改给 B" className={inputClass} disabled={busy} />
+  return <section className="rounded-2xl border border-[#007aff]/18 bg-[#007aff]/[0.04] p-4 space-y-3.5 dark:border-[#0a84ff]/25 dark:bg-[#0a84ff]/[0.06]" aria-label="AI 编排助手">
+    <div>
+      <h2 className="text-[14px] font-semibold">AI 帮我生成规则</h2>
+      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">用自然语言描述你想怎么分工，AI 生成草案后需你手动确认才会生效。</p>
+    </div>
+    <label className="block space-y-1 text-xs"><span className="text-slate-500 dark:text-slate-400">规则描述</span>
+      <textarea aria-label="自然语言规则要求" value={instruction} onChange={(e) => onInstruction(e.target.value)} rows={3} maxLength={16000} placeholder="例如：写代码和排错交给 A，翻译和润色交给 B，日常闲聊交给 C" className={inputClass} disabled={busy} />
     </label>
-    <label className="block space-y-1 text-xs">编排助手（已配置的文本模型）
+    <label className="block space-y-1 text-xs"><span className="text-slate-500 dark:text-slate-400">使用的编排模型</span>
       <select aria-label="编排助手" className={inputClass} value={assistant ? JSON.stringify({ provider: assistant.provider, id: assistant.id }) : ""} onChange={(e) => onAssistant(e.target.value)} disabled={busy}>
-        <option value="">请选择编排助手</option>
+        <option value="">请选择一个已配置的模型</option>
         {config.models.filter((m) => m.capabilities.text).map((m) => <option key={JSON.stringify([m.provider, m.id])} value={JSON.stringify({ provider: m.provider, id: m.id })}>{m.provider} / {m.id}</option>)}
       </select>
     </label>
-    <div className="space-y-2 rounded border border-amber-200 bg-amber-50 p-3 text-xs dark:border-amber-900 dark:bg-amber-950/20">
-      <p className="font-semibold">以下内容将发送给 {assistant ? `${assistant.provider} / ${assistant.id}` : "＜请选择供应商/模型＞"}</p>
-      <p>仅发送：你的描述、所选成员模型的名称与能力信息、当前硬规则、职责及本地特征、你主动填写的正反例、未命中策略和分类器边界配置。不发送真实流量对话、系统提示词、预演文本或密钥正文；另附必要的 JSON 输出结构说明。注意：配置时 AI 编排会收到下列正反例，运行时分类器不会收到。</p>
-      <details open><summary>你的描述</summary><p className="whitespace-pre-wrap break-words">{instruction || "（尚未输入）"}</p></details>
-      <details><summary>成员模型与能力信息（{memberInfo.length} 个）</summary><pre className="overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(memberInfo, null, 2)}</pre></details>
-      <details><summary>当前规则（修改依据）</summary><pre className="overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(currentRules, null, 2)}</pre></details>
-      <details><summary>分类器边界配置</summary><pre className="overflow-auto whitespace-pre-wrap break-all">{JSON.stringify({ classifier_boundary: classifierBoundary }, null, 2)}</pre></details>
-      <label className="flex items-center gap-2"><input aria-label="同意发送所列内容" type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} disabled={busy} />我已核对发送内容，同意发送给所选编排助手</label>
-      <p>本地日志/诊断不记录描述或 AI 返回原文；供应商的数据保留政策由其自身决定。超时/失败不会自动重试，手动重试可能再次计费。</p>
+    <div className="space-y-2 rounded-xl border border-amber-500/20 bg-amber-500/8 p-3 text-xs dark:bg-amber-500/10">
+      <p className="font-medium text-amber-900 dark:text-amber-200">将发送给 {assistant ? `${assistant.provider} / ${assistant.id}` : "所选模型"} 的内容预览（不含密钥与真实对话）</p>
+      <details><summary className="cursor-pointer text-slate-600 dark:text-slate-300">查看发送的描述与当前配置（{memberInfo.length} 个模型）</summary>
+        <div className="mt-2 space-y-2 text-[11px]">
+          <p className="whitespace-pre-wrap break-words">{instruction || "（尚未输入）"}</p>
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/[0.04] p-2 dark:bg-black/30">{JSON.stringify({ members: memberInfo, current_rules: currentRules, classifier_boundary: classifierBoundary }, null, 2)}</pre>
+        </div>
+      </details>
+      <label className="flex cursor-pointer items-center gap-2 text-amber-900 dark:text-amber-200"><input aria-label="同意发送所列内容" type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} disabled={busy} />我已确认内容，同意发送给所选模型生成草案</label>
     </div>
-    <button type="button" data-testid="generate-ai-draft" disabled={busy || !!candidate || !consent || !assistant || !instruction.trim() || base.members.length < 2} onClick={onGenerate} className="rounded bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{busy ? "生成中（最多 5 分钟）..." : "AI 生成草案"}</button>
-    {busy && waitWarning && <div role="alert" className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">已等待超过 2 分钟，编排助手仍在生成中，将继续等待（最多 5 分钟）...</div>}
-    {!!warnings.length && <div role="alert" className="space-y-1 rounded border border-amber-300 p-2 text-xs text-amber-800 dark:text-amber-200">{warnings.map((warning, i) => <p key={i}>{warning}</p>)}</div>}
+    <button type="button" data-testid="generate-ai-draft" disabled={busy || !!candidate || !consent || !assistant || !instruction.trim() || base.members.length < 2} onClick={onGenerate} className="mac-btn-primary">{busy ? "生成中..." : "生成规则草案"}</button>
+    {busy && waitWarning && <div role="alert" className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-xs font-medium text-amber-900 dark:text-amber-200">已等待超过 2 分钟，模型仍在生成中…</div>}
+    {!!warnings.length && <div role="alert" className="space-y-1 rounded-xl border border-amber-400/40 p-2.5 text-xs text-amber-800 dark:text-amber-200">{warnings.map((warning, i) => <p key={i}>{warning}</p>)}</div>}
     {candidate && <div className="space-y-3" data-testid="ai-candidate">
-      <h3 className="text-sm font-semibold">待确认 AI 草案 · {changed ? "路由分工发生变化" : "路由分工无变化"}</h3>
-      <p className="text-xs">当前配置未被覆盖。下方规则表单正在编辑这个候选草案；优先级为从上到下的数组顺序。</p>
+      <h3 className="text-sm font-semibold">待确认草案 · {changed ? "分工已更新" : "与当前相同"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded border border-slate-200 p-3 dark:border-slate-700"><h4 className="mb-2 text-xs font-semibold">当前版本（生成前的表单）</h4><GroupSummary group={base} /></div>
-        <div className="rounded border border-blue-300 p-3 dark:border-blue-800"><h4 className="mb-2 text-xs font-semibold">新草案（含表单修改）</h4><GroupSummary group={candidate} /></div>
+        <div className="mac-inset p-3"><h4 className="mb-2 text-xs font-semibold">当前版本</h4><GroupSummary group={base} /></div>
+        <div className="rounded-xl border border-[#007aff]/30 bg-white/80 p-3 dark:bg-black/20"><h4 className="mb-2 text-xs font-semibold text-[#007aff] dark:text-[#64d2ff]">新草案</h4><GroupSummary group={candidate} /></div>
       </div>
-      <p className="text-xs">description 将替换为：{candidate.description}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="accept-ai-draft" onClick={onAccept} className="rounded bg-blue-600 px-3 py-2 text-xs font-semibold text-white">确认采用草案（尚不保存）</button>
-        <button type="button" onClick={onDiscard} className="rounded border border-slate-300 px-3 py-2 text-xs dark:border-slate-600">丢弃 AI 草案</button>
+        <button type="button" data-testid="accept-ai-draft" onClick={onAccept} className="mac-btn-primary">采用此草案</button>
+        <button type="button" onClick={onDiscard} className="mac-btn-secondary">放弃草案</button>
       </div>
     </div>}
   </section>;

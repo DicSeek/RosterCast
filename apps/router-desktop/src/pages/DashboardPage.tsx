@@ -127,18 +127,18 @@ export function DashboardPage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      {error && <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">{error}</div>}
+      {error && <div role="alert" className="rounded-2xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-xs text-rose-800 dark:text-rose-200">{error}</div>}
       {/* Top Status & Offline Demo Card */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Gauge className="h-4 w-4 text-blue-600" />
-            <span>本机网关状态与协议入口</span>
+      <div className="mac-card flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 text-[14px] font-semibold">
+            <Gauge className="h-4 w-4 text-[#007aff] dark:text-[#0a84ff]" />
+            <span>本机服务状态</span>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
             <span>
               监听：
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+              <code className="rounded-md bg-black/[0.04] px-1.5 py-0.5 font-mono text-slate-800 dark:bg-white/[0.07] dark:text-slate-200">
                 {status.listen_addr ?? status.configured_listen}
               </code>
             </span>
@@ -151,7 +151,7 @@ export function DashboardPage({
                     : "text-slate-400"
                 }
               >
-                {status.responses_enabled ? "已启用" : "已禁用"}
+                {status.responses_enabled ? "已开启" : "已关闭"}
               </strong>
             </span>
             <span>
@@ -163,15 +163,15 @@ export function DashboardPage({
                     : "text-slate-400"
                 }
               >
-                {status.messages_enabled ? "已启用" : "已禁用"}
+                {status.messages_enabled ? "已开启" : "已关闭"}
               </strong>
             </span>
             {status.uptime_secs !== null && (
-              <span className="tabular-nums">运行时长：{status.uptime_secs}s</span>
+              <span className="tabular-nums">运行 {status.uptime_secs}s</span>
             )}
           </div>
           {status.last_error && (
-            <div className="mt-1 rounded-md bg-rose-500/10 px-2.5 py-1 text-xs text-rose-700 dark:text-rose-300">
+            <div className="mt-1 rounded-lg bg-rose-500/10 px-2.5 py-1 text-xs text-rose-700 dark:text-rose-300">
               最近错误：{status.last_error}
             </div>
           )}
@@ -182,7 +182,7 @@ export function DashboardPage({
             <div className="flex items-center gap-3">
               <div className="text-right text-xs">
                 <div className="font-medium text-purple-700 dark:text-purple-300">
-                  离线模拟上游已挂载
+                  演示模式运行中
                 </div>
                 <div className="font-mono text-[11px] text-slate-500">
                   令牌：{mockStatus.demo_token_hint}
@@ -192,9 +192,9 @@ export function DashboardPage({
                 type="button"
                 disabled={mockBusy}
                 onClick={onStopMock}
-                className="rounded-lg border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-700 dark:bg-purple-950/50 dark:text-purple-200"
+                className="rounded-full border border-purple-500/30 bg-purple-500/10 px-3.5 py-1.5 text-xs font-medium text-purple-700 hover:bg-purple-500/20 dark:text-purple-200"
               >
-                退出模拟模式
+                退出演示
               </button>
             </div>
           ) : (
@@ -202,40 +202,40 @@ export function DashboardPage({
               type="button"
               disabled={mockBusy}
               onClick={onStartMock}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60"
+              className="mac-btn-secondary"
             >
-              <FlaskConical className="h-3.5 w-3.5" />
-              {mockBusy ? "正在启动..." : "一键开启离线模拟模式（免 Key 演示）"}
+              <FlaskConical className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
+              {mockBusy ? "启动中..." : "离线演示模式"}
             </button>
           )}
         </div>
       </div>
 
       {/* Runtime Mode Override */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="mac-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold">全局路由模式切换</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              控制 <code className="font-mono">auto</code> 请求的默认策略；已绑定上游状态的续接请求仍严格受连续性保护。
+            <h2 className="text-[14px] font-semibold">默认分流模式</h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              决定客户端请求 <code className="font-mono">auto</code> 时走哪套策略，立即生效且不改客户端配置。
             </p>
           </div>
           <label className="flex flex-wrap items-center gap-2 text-xs">
-            全局 auto 路由目标
+            <span className="text-slate-500 dark:text-slate-400">目标</span>
             <select aria-label="全局 auto 路由目标" value={autoTarget} disabled={controlBusy || !config}
               onChange={(event) => void changeControl(() => onChangeAutoTarget(event.target.value))}
-              className="max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800">
-              <option value="auto">基础智能路由（auto）</option>
-              {autoTarget !== "auto" && !activeGroup && <option value={autoTarget}>目标已禁用或删除：{autoTarget}</option>}
+              className="mac-input !w-auto">
+              <option value="auto">基础自动分流（auto）</option>
+              {autoTarget !== "auto" && !activeGroup && <option value={autoTarget}>目标已停用：{autoTarget}</option>}
               {groups.filter((group) => group.enabled).map((group) => <option key={group.id} value={`route/${group.id}`}>{group.name}（route/{group.id}）</option>)}
             </select>
           </label>
-          {autoTarget === "auto" && <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800">
+          {autoTarget === "auto" && <div className="inline-flex flex-wrap rounded-xl bg-black/[0.05] p-1 dark:bg-white/[0.07]">
             {(
               [
-                { id: "auto", label: "自动路由 (auto)" },
-                { id: "force_flash", label: "临时强制 Flash" },
-                { id: "force_flagship", label: "临时强制旗舰" },
+                { id: "auto", label: "自动分流" },
+                { id: "force_flash", label: "强制轻量" },
+                { id: "force_flagship", label: "强制旗舰" },
               ] as { id: RuntimeModeOverride; label: string }[]
             ).map((opt) => {
               const active = status.mode_override === opt.id;
@@ -245,12 +245,12 @@ export function DashboardPage({
                   type="button"
                   disabled={controlBusy}
                   onClick={() => void changeControl(() => onChangeMode(opt.id))}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
                     active
                       ? opt.id === "auto"
-                        ? "bg-white text-blue-700 shadow-sm dark:bg-slate-700 dark:text-blue-300"
+                        ? "bg-white text-[#007aff] shadow-sm dark:bg-[#3a3a3c] dark:text-[#64d2ff]"
                         : "bg-amber-500 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                      : "text-slate-600 hover:text-[#1d1d1f] dark:text-slate-300 dark:hover:text-white"
                   }`}
                 >
                   {opt.label}
@@ -259,17 +259,17 @@ export function DashboardPage({
             })}
           </div>}
         </div>
-        <div className="mt-3 text-xs text-slate-600 dark:text-slate-300">
-          当前生效目标：<strong>{autoTarget === "auto" ? "基础智能路由（auto）" : activeGroup ? `${activeGroup.name}（route/${activeGroup.id}）` : `${autoTarget}（不可用，新 auto 请求将明确拒绝，请重新选择）`}</strong>。
-          {activeGroup && <span>按此组规则分流{activeGroup.classifier?.enabled ? "，包含运行时 LLM 分类器" : ""}；基础三档覆盖在此组下不生效。</span>}
-          <span> 仅控制网关内存，不修改客户端配置；已绑定续接始终保留原上游。重启应用后恢复基础 auto。</span>
-        </div>
+        {activeGroup && (
+          <div className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+            当前生效：<strong>{activeGroup.name}</strong>（<code className="font-mono">route/{activeGroup.id}</code>）{activeGroup.classifier?.enabled ? " · 已开启远程分类器" : " · 纯本地分流"}
+          </div>
+        )}
 
         {autoTarget === "auto" && status.mode_override !== "auto" && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>
-              当前处于<strong>{status.mode_override === "force_flash" ? "临时强制 Flash" : "临时强制旗舰"}</strong>覆盖模式，无上游状态绑定的 <code className="font-mono">auto</code> 请求将跳过难度分流。调试完成后请记得切回「自动路由」。
+              当前为<strong>{status.mode_override === "force_flash" ? "临时强制轻量" : "临时强制旗舰"}</strong>模式，调试完记得切回「自动分流」。
             </span>
           </div>
         )}
@@ -277,11 +277,11 @@ export function DashboardPage({
 
       {/* Metrics Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mac-card p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            本次运行总请求数
+            本次总请求
           </div>
-          <div className="mt-2 text-2xl font-bold tabular-nums">
+          <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
             {metrics.total_requests}
           </div>
           <div className="mt-2 flex gap-3 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
@@ -291,39 +291,39 @@ export function DashboardPage({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mac-card p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Flash vs 旗舰分流占比
+            轻量 vs 旗舰占比
           </div>
           <div className="mt-2 flex items-baseline justify-between tabular-nums">
-            <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-              Flash {flashPct}%
+            <span className="text-lg font-semibold text-emerald-600 dark:text-emerald-400">
+              轻量 {flashPct}%
             </span>
-            <span className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
+            <span className="text-sm font-semibold text-[#5856d6] dark:text-[#a5a3ff]">
               旗舰 {flagshipPct}%
             </span>
           </div>
-          <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          <div className="mt-2.5 flex h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
             <div
               className="bg-emerald-500 transition-all"
               style={{ width: `${flashPct}%` }}
             />
             <div
-              className="bg-indigo-500 transition-all"
+              className="bg-[#5856d6] transition-all"
               style={{ width: `${flagshipPct}%` }}
             />
           </div>
           <div className="mt-2 flex justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-            <span>Flash {metrics.flash_requests} 次</span>
+            <span>轻量 {metrics.flash_requests} 次</span>
             <span>旗舰 {metrics.flagship_requests} 次</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mac-card p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            累计 Token 用量
+            累计 Token
           </div>
-          <div className="mt-2 text-2xl font-bold tabular-nums">
+          <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
             {(
               metrics.total_input_tokens + metrics.total_output_tokens
             ).toLocaleString()}
@@ -334,27 +334,27 @@ export function DashboardPage({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mac-card p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            实测费用 & 估算节省（对比全旗舰）
+            估算节省（对比全旗舰）
           </div>
           <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-            <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="text-2xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400">
               {metrics.comparable_requests > 0
                 ? formatUsd(metrics.estimated_savings_usd)
                 : "—"}
             </span>
             {metrics.estimated_savings_pct !== null && (
-              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                 省 {metrics.estimated_savings_pct.toFixed(1)}%
               </span>
             )}
           </div>
           <div className="mt-2 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-            实测总费用 {formatUsd(metrics.total_actual_cost_usd)}
+            实测费用 {formatUsd(metrics.total_actual_cost_usd)}
             {metrics.cost_has_unknowns && (
               <span className="ml-1.5 text-amber-600 dark:text-amber-400">
-                （部分未知，未按 $0 计算）
+                （部分未定价）
               </span>
             )}
           </div>
@@ -362,15 +362,15 @@ export function DashboardPage({
       </div>
 
       {/* Quick Route Decision Previewer */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="mac-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <Sparkles className="h-4 w-4 text-blue-600" />
-              快速路由试测栏（本地规则试算，不发外网请求）
+            <h2 className="flex items-center gap-2 text-[14px] font-semibold">
+              <Sparkles className="h-4 w-4 text-[#007aff] dark:text-[#0a84ff]" />
+              快速试测
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              输入一段提示词或点选预设样例，立即查看当前配置会分流至 Flash 还是旗舰及命中的原因码。
+              输入一句提问，立即在本地看它会分给哪个模型（不发网络请求）。
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -382,7 +382,7 @@ export function DashboardPage({
                   setUserText(p.text);
                   setSimulateToolError(p.toolErr);
                 }}
-                className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-full border border-black/[0.08] bg-black/[0.02] px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-black/[0.05] dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08]"
               >
                 {p.label}
               </button>
@@ -390,10 +390,8 @@ export function DashboardPage({
           </div>
         </div>
 
-        {previewGroup && <div className="mt-3 rounded-lg bg-blue-50 p-3 text-xs text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
-          试测目标组：<strong>{previewGroup.name}（route/{previewGroup.id}）</strong> · {previewGroup.members.length} 个成员 · {previewGroup.roles?.length ?? 0} 个职责 · {previewGroup.hard_rules?.length ?? 0} 条硬规则{previewGroup.enabled ? "" : " · 已禁用"}
-          <p className="mt-1">{previewGroup.description}</p>
-          {previewGroup.classifier?.enabled && <p className="mt-1">运行时已启用 LLM 分类器；此处只预演确定性规则，不发外网请求，实际 LLM 分流可能不同。</p>}
+        {previewGroup && <div className="mt-3 rounded-xl bg-[#007aff]/[0.06] px-3.5 py-2.5 text-xs text-[#007aff] dark:bg-[#0a84ff]/12 dark:text-[#64d2ff]">
+          试测目标：<strong>{previewGroup.name}</strong>（<code className="font-mono">route/{previewGroup.id}</code>） · {previewGroup.members.length} 个模型 · {previewGroup.roles?.length ?? 0} 项分工
         </div>}
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
           <div className="space-y-3 lg:col-span-2">
@@ -401,16 +399,16 @@ export function DashboardPage({
               rows={3}
               value={userText}
               onChange={(e) => setUserText(e.target.value)}
-              placeholder="输入测试提示词..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950"
+              placeholder="输入一句提问试试..."
+              className="mac-input p-3 text-[13px]"
             />
-            <div className="flex flex-wrap items-center gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-3.5 text-xs">
               <label className="flex items-center gap-1.5">
-                <span className="text-slate-500">协议：</span>
+                <span className="text-slate-500">协议</span>
                 <select
                   value={protocol}
                   onChange={(e) => setProtocol(e.target.value as Protocol)}
-                  className="rounded-md border border-slate-200 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+                  className="mac-input !w-auto !py-1 !text-xs"
                 >
                   <option value="responses">Responses</option>
                   <option value="messages">Messages</option>
@@ -418,27 +416,27 @@ export function DashboardPage({
               </label>
 
               <label className="flex items-center gap-1.5">
-                <span className="text-slate-500">请求模型名：</span>
+                <span className="text-slate-500">目标</span>
                 <select aria-label="请求模型名" value={requestedModel} onChange={(e) => setRequestedModel(e.target.value)}
-                  className="max-w-full rounded-md border border-slate-200 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-800">
-                  <option value="auto">auto · 跟随全局路由目标</option>
-                  <option value="fast">fast · 基础 Flash</option>
-                  <option value="strong">strong · 基础旗舰</option>
+                  className="mac-input !w-auto !py-1 !text-xs">
+                  <option value="auto">auto · 跟随默认模式</option>
+                  <option value="fast">fast · 轻量模型</option>
+                  <option value="strong">strong · 旗舰模型</option>
                   {requestedModel.startsWith("route/") && !groups.some((group) => `route/${group.id}` === requestedModel) && <option value={requestedModel}>{requestedModel}（已删除）</option>}
-                  {groups.map((group) => <option key={group.id} value={`route/${group.id}`}>{group.name}（route/{group.id}）{group.enabled ? "" : " · 已禁用"}</option>)}
+                  {groups.map((group) => <option key={group.id} value={`route/${group.id}`}>{group.name}（route/{group.id}）{group.enabled ? "" : " · 已停用"}</option>)}
                 </select>
               </label>
 
-              <label className="flex items-center gap-1.5">
+              <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={simulateToolError}
                   onChange={(e) => setSimulateToolError(e.target.checked)}
                 />
-                <span>模拟工具失败</span>
+                <span>工具报错</span>
               </label>
 
-              <label className="flex items-center gap-1.5">
+              <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={requireImages}
@@ -447,7 +445,7 @@ export function DashboardPage({
                 <span>含图片</span>
               </label>
 
-              <label className="flex items-center gap-1.5">
+              <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={requireStructured}
@@ -460,15 +458,15 @@ export function DashboardPage({
                 type="button"
                 disabled={previewBusy}
                 onClick={handleRunPreview}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                className="mac-btn-primary ml-auto"
               >
                 <Play className="h-3.5 w-3.5" />
-                立即试测
+                试测
               </button>
             </div>
           </div>
 
-          <div className="flex flex-col justify-center rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950">
+          <div className="mac-inset flex flex-col justify-center p-4">
             {!preview ? (
               <div className="text-center text-xs text-slate-400">
                 点击「立即试测」查看分档结果与原因码

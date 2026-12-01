@@ -126,17 +126,17 @@ export function TrafficPage({
 
   return (
     <div className="flex h-full gap-4">
-      <div className="flex min-w-0 flex-1 flex-col rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="mac-card flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Filter Toolbar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-2 border-b border-black/[0.06] p-3.5 dark:border-white/[0.08]">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索请求 ID、模型名、原因码..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950"
+              placeholder="搜索模型、路由组或请求 ID..."
+              className="mac-input !py-1.5 !pl-8 !text-xs"
             />
           </div>
 
@@ -145,7 +145,7 @@ export function TrafficPage({
             onChange={(e) =>
               setProtoFilter(e.target.value as "all" | Protocol)
             }
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+            className="mac-input !w-auto !py-1.5 !text-xs"
           >
             <option value="all">全部协议</option>
             <option value="responses">Responses</option>
@@ -155,17 +155,17 @@ export function TrafficPage({
           <select
             value={tierFilter}
             onChange={(e) => setTierFilter(e.target.value as "all" | Tier)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+            className="mac-input !w-auto !py-1.5 !text-xs"
           >
             <option value="all">全部档位</option>
-            <option value="flash">Flash</option>
+            <option value="flash">轻量</option>
             <option value="flagship">旗舰</option>
           </select>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+            className="mac-input !w-auto !py-1.5 !text-xs"
           >
             <option value="all">全部状态</option>
             <option value="completed">成功</option>
@@ -176,21 +176,21 @@ export function TrafficPage({
           <button
             type="button"
             onClick={onTogglePause}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+            className={`mac-btn-secondary !py-1.5 !text-xs ${
               paused
-                ? "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-                : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                ? "!border-amber-500/30 !bg-amber-500/10 !text-amber-700 dark:!text-amber-300"
+                : ""
             }`}
           >
             {paused ? (
               <>
                 <Play className="h-3.5 w-3.5" />
-                恢复实时更新
+                恢复刷新
               </>
             ) : (
               <>
                 <Pause className="h-3.5 w-3.5" />
-                暂停滚动
+                暂停
               </>
             )}
           </button>
@@ -198,10 +198,10 @@ export function TrafficPage({
           <button
             type="button"
             onClick={onClear}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="mac-btn-secondary !py-1.5 !text-xs"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            清空视图
+            清空
           </button>
         </div>
 
@@ -209,9 +209,9 @@ export function TrafficPage({
         <div className="flex-1 overflow-auto">
           {filtered.length === 0 ? (
             <div className="flex h-64 flex-col items-center justify-center text-xs text-slate-400">
-              <p>暂无匹配的脱敏请求记录</p>
+              <p>暂无请求记录</p>
               <p className="mt-1">
-                可在仪表盘开启「离线模拟模式」并发送测试请求，此处将实时滚动显示。
+                发送任意请求或开启总览页「离线演示模式」后，这里会实时显示分流明细。
               </p>
             </div>
           ) : (

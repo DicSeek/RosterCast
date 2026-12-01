@@ -120,21 +120,21 @@ export function SettingsPage({
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="mac-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <div>
-          <h1 className="text-base font-semibold">规则护栏与系统设置</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            配置文件路径：<code className="font-mono">{configPath}</code>
+          <h1 className="text-[16px] font-semibold tracking-tight">系统设置</h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            配置文件：<code className="font-mono">{configPath}</code>
           </p>
         </div>
         <button
           type="button"
           disabled={saving}
           onClick={handleSave}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+          className="mac-btn-primary"
         >
           <Save className="h-3.5 w-3.5" />
-          {saving ? "保存中..." : "保存并应用服务配置"}
+          {saving ? "保存中..." : "保存并生效"}
         </button>
       </div>
 
@@ -156,11 +156,11 @@ export function SettingsPage({
       )}
 
       {/* Routing Guardrails */}
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-sm font-semibold">路由护栏与别名映射</h2>
+      <section className="mac-card space-y-4 p-5">
+        <h2 className="text-[14px] font-semibold">基础分流与模型别名</h2>
         <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-500">基础路由难度策略</span>
+            <span className="text-slate-500 dark:text-slate-400">自动分流倾向</span>
             <select
               value={draft.routing.difficulty_policy ?? "balanced"}
               onChange={(e) =>
@@ -172,14 +172,14 @@ export function SettingsPage({
                   },
                 })
               }
-              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+              className="mac-input"
             >
-              <option value="balanced">均衡推荐（balanced）</option>
-              <option value="conservative">保守旗舰（conservative）</option>
-              <option value="cost_first">省钱优先（cost_first）</option>
+              <option value="balanced">均衡（推荐）</option>
+              <option value="conservative">保守优先旗舰</option>
+              <option value="cost_first">省钱优先轻量</option>
             </select>
-            <span className="block leading-relaxed text-slate-500">
-              均衡模式让日常短请求走 Flash，复杂/高风险任务及最近复杂上下文中的追问走旗舰；保守模式对未明确分类的请求默认旗舰；省钱优先默认走 Flash，仅在工具错误、未完成工具轮次、明确复杂信号或高复杂度时升旗舰。状态绑定与工具轮次安全护栏始终优先。
+            <span className="block leading-relaxed text-slate-400">
+              均衡：日常走轻量、复杂走旗舰；保守：拿不准走旗舰；省钱：默认走轻量，遇到报错或复杂任务再升旗舰。
             </span>
           </label>
           <label className="space-y-1">

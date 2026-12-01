@@ -677,53 +677,53 @@ export function ProvidersPage({
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       {/* Top Action Bar */}
-      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="mac-card space-y-3.5 px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-base font-semibold">供应商、模型与密钥托管</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              此页读取并编辑磁盘草稿，不代表网关当前已生效配置。「保存配置」只写入草稿；「应用到网关」通过配置及密钥校验后才热重载，其它页面只使用网关快照。
+            <h1 className="text-[16px] font-semibold tracking-tight">模型与供应商</h1>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              管理上游供应商、API 密钥与可用模型池，点击「应用到服务」立即热重载生效。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={syncFromProps}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+              className="mac-btn-secondary !text-xs"
             >
-              还原已加载的磁盘草稿
+              还原
             </button>
             <button
               type="button"
               onClick={handleValidate}
-              className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+              className="mac-btn-secondary !text-xs text-[#007aff] dark:text-[#64d2ff]"
             >
-              校验配置（不联网）
+              校验配置
             </button>
             <button
               type="button"
               disabled={saving !== null}
               onClick={handleSaveDraft}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="mac-btn-secondary !text-xs"
             >
               <Save className="h-3.5 w-3.5" />
-              {saving === "draft" ? "保存中..." : "保存配置"}
+              {saving === "draft" ? "保存中..." : "仅存草稿"}
             </button>
             <button
               type="button"
               disabled={saving !== null}
               onClick={() => handleApplyConfig()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              className="mac-btn-primary !text-xs"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              {saving === "apply" ? "应用中..." : "应用到网关"}
+              {saving === "apply" ? "应用中..." : "应用到服务"}
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-4 border-t border-black/[0.06] pt-3 text-xs dark:border-white/[0.08]">
           <span className="text-slate-500 dark:text-slate-400">
-            本地网关入站协议（Responses 需 Responses 上游；Messages 可转发至 Responses；请在基础或自定义路由中选用模型）：
+            本机入站协议：
           </span>
           <label className="flex cursor-pointer items-center gap-1.5">
             <input
@@ -850,7 +850,7 @@ export function ProvidersPage({
       />
 
       {/* Models Section: Upstream Discovery + Collapsible Visible Models */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <section className="mac-card space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold">

@@ -294,8 +294,8 @@ export function ClientsPage({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+      <div className="mac-card overflow-hidden">
+        <ul className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
           {rows.map(({ snippet, det }) => {
             const installed = det?.installed ?? false;
             const imported = det?.imported ?? false;

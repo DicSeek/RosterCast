@@ -3,20 +3,20 @@ import type { Protocol, Tier } from "../lib/types";
 export function TierBadge({ tier }: { tier: Tier | null | undefined }) {
   if (!tier) {
     return (
-      <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+      <span className="inline-flex items-center rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-white/[0.08] dark:text-slate-400">
         —
       </span>
     );
   }
   if (tier === "flash") {
     return (
-      <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-500/30 dark:text-emerald-300">
-        Flash
+      <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+        轻量
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-md bg-indigo-500/15 px-2 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-500/30 dark:text-indigo-300">
+    <span className="inline-flex items-center rounded-full bg-[#5856d6]/12 px-2 py-0.5 text-[11px] font-medium text-[#5856d6] dark:text-[#a5a3ff]">
       旗舰
     </span>
   );
@@ -25,13 +25,13 @@ export function TierBadge({ tier }: { tier: Tier | null | undefined }) {
 export function ProtocolBadge({ protocol }: { protocol: Protocol }) {
   if (protocol === "responses") {
     return (
-      <span className="inline-flex items-center rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[11px] font-medium text-sky-700 dark:text-sky-300">
+      <span className="inline-flex items-center rounded-full bg-[#007aff]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#007aff] dark:text-[#64d2ff]">
         Responses
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300">
+    <span className="inline-flex items-center rounded-full bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300">
       Messages
     </span>
   );
@@ -40,12 +40,12 @@ export function ProtocolBadge({ protocol }: { protocol: Protocol }) {
 export function StatusBadge({ status }: { status: string }) {
   const styles =
     status === "completed"
-      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+      ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
       : status === "cancelled"
-        ? "bg-slate-500/15 text-slate-700 dark:text-slate-300"
+        ? "bg-slate-500/12 text-slate-600 dark:text-slate-300"
         : status === "rejected"
-          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-          : "bg-rose-500/15 text-rose-700 dark:text-rose-300";
+          ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+          : "bg-rose-500/12 text-rose-700 dark:text-rose-300";
 
   const label =
     status === "completed"
@@ -58,7 +58,7 @@ export function StatusBadge({ status }: { status: string }) {
 
   return (
     <span
-      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${styles}`}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${styles}`}
     >
       {label}
     </span>
