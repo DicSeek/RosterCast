@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "router-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "router-core",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "router-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "bytes",
@@ -3073,7 +3073,7 @@ dependencies = [
 
 [[package]]
 name = "router-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
