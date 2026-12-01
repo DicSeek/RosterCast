@@ -7,14 +7,20 @@ import {
   StatusBadge,
   TierBadge,
 } from "../components/Badges";
-import type { Protocol, RequestTelemetry, Tier } from "../lib/types";
+import { SavingsBillCard } from "../components/SavingsBillCard";
+import { TrafficFeedbackPanel } from "../components/TrafficFeedbackPanel";
+import type { Config, MetricsSummary, Protocol, RequestTelemetry, Tier } from "../lib/types";
 import { routingReasonLabel } from "../lib/routingReason";
 
 interface TrafficPageProps {
   requests: RequestTelemetry[];
+  metrics: MetricsSummary;
+  config: Config | null;
   paused: boolean;
   onTogglePause: () => void;
   onClear: () => Promise<void>;
+  onSaveConfig: (next: Config) => Promise<string[] | void>;
+  onGoPricing: () => void;
 }
 
 function classifierLabel(item: RequestTelemetry): string | null {
@@ -87,9 +93,18 @@ const TrafficRow = memo(function TrafficRow({
         {r.usage.input_tokens ?? "?"} / {r.usage.output_tokens ?? "?"}
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-        {r.actual_cost_usd !== null
-          ? formatUsd(r.actual_cost_usd)
-          : formatUsd(r.estimated_cost_usd)}
+        <div>
+          {r.actual_cost_usd !== null
+            ? formatUsd(r.actual_cost_usd)
+            : formatUsd(r.estimated_cost_usd)}
+        </div>
+        {r.baseline_flagship_cost_usd !== null &&
+          r.actual_cost_usd !== null &&
+          r.baseline_flagship_cost_usd > r.actual_cost_usd && (
+            <div className="text-[10px] font-sans font-medium text-emerald-600 dark:text-emerald-400">
+              省 {formatUsd(r.baseline_flagship_cost_usd - r.actual_cost_usd)}
+            </div>
+          )}
       </td>
       <td className="px-3 py-2">
         <StatusBadge status={r.status} />
@@ -100,9 +115,13 @@ const TrafficRow = memo(function TrafficRow({
 
 export function TrafficPage({
   requests,
+  metrics,
+  config,
   paused,
   onTogglePause,
   onClear,
+  onSaveConfig,
+  onGoPricing,
 }: TrafficPageProps) {
   const [search, setSearch] = useState("");
   const [protoFilter, setProtoFilter] = useState<"all" | Protocol>("all");
@@ -125,8 +144,15 @@ export function TrafficPage({
   }, [requests, protoFilter, tierFilter, statusFilter, search]);
 
   return (
-    <div className="flex h-full gap-4">
-      <div className="mac-card flex min-w-0 flex-1 flex-col overflow-hidden">
+    <div className="flex h-full flex-col gap-4">
+      <SavingsBillCard
+        metrics={metrics}
+        requests={requests}
+        compact
+        onGoPricing={onGoPricing}
+      />
+      <div className="flex min-h-0 flex-1 gap-4">
+        <div className="mac-card flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Filter Toolbar */}
         <div className="flex flex-wrap items-center gap-2 border-b border-black/[0.06] p-3.5 dark:border-white/[0.08]">
           <div className="relative flex-1 min-w-[200px]">
@@ -305,6 +331,12 @@ export function TrafficPage({
                 </span>
               </div>
             ))}
+
+            <TrafficFeedbackPanel
+              item={selected}
+              config={config}
+              onSaveConfig={onSaveConfig}
+            />
           </div>
 
           <div className="mt-3 flex items-start gap-2 rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
@@ -315,6 +347,7 @@ export function TrafficPage({
           </div>
         </aside>
       )}
+      </div>
     </div>
   );
 }

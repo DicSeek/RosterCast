@@ -69,10 +69,10 @@ impl DesktopSecretProvider {
             return Err("密钥值不能为空".to_string());
         }
         let entry = keyring::Entry::new(KEYRING_SERVICE, trimmed_key)
-            .map_err(|e| format!("无法访问 Windows 凭据管理器: {e}"))?;
+            .map_err(|e| format!("无法访问系统凭据管理器: {e}"))?;
         entry
             .set_password(trimmed_value)
-            .map_err(|e| format!("写入 Windows 凭据管理器失败: {e}"))?;
+            .map_err(|e| format!("写入系统凭据管理器失败: {e}"))?;
         Ok(mask_secret(trimmed_value))
     }
 
@@ -82,10 +82,10 @@ impl DesktopSecretProvider {
             return Ok(());
         }
         let entry = keyring::Entry::new(KEYRING_SERVICE, trimmed_key)
-            .map_err(|e| format!("无法访问 Windows 凭据管理器: {e}"))?;
+            .map_err(|e| format!("无法访问系统凭据管理器: {e}"))?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(format!("删除 Windows 凭据失败: {e}")),
+            Err(e) => Err(format!("删除系统凭据失败: {e}")),
         }
     }
 

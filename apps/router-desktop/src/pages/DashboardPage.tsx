@@ -8,6 +8,7 @@ import {
   Zap,
 } from "lucide-react";
 import { formatUsd, TierBadge } from "../components/Badges";
+import { SavingsBillCard } from "../components/SavingsBillCard";
 import { api } from "../lib/tauri";
 import { routingReasonLabel } from "../lib/routingReason";
 import type {
@@ -17,6 +18,7 @@ import type {
   MockDemoStatus,
   PreviewRouteResult,
   Protocol,
+  RequestTelemetry,
   RuntimeModeOverride,
 } from "../lib/types";
 
@@ -24,11 +26,13 @@ interface DashboardPageProps {
   config: Config | null;
   status: GatewayStatus;
   metrics: MetricsSummary;
+  requests: RequestTelemetry[];
   mockStatus: MockDemoStatus;
   onChangeMode: (mode: RuntimeModeOverride) => Promise<void>;
   onChangeAutoTarget: (target: string) => Promise<void>;
   onStartMock: () => Promise<void>;
   onStopMock: () => Promise<void>;
+  onGoPricing: () => void;
   mockBusy: boolean;
 }
 
@@ -59,11 +63,13 @@ export function DashboardPage({
   config,
   status,
   metrics,
+  requests,
   mockStatus,
   onChangeMode,
   onChangeAutoTarget,
   onStartMock,
   onStopMock,
+  onGoPricing,
   mockBusy,
 }: DashboardPageProps) {
   const [protocol, setProtocol] = useState<Protocol>("responses");
@@ -380,6 +386,13 @@ export function DashboardPage({
           </div>
         </div>
       </div>
+
+      {/* Visual Savings Bill */}
+      <SavingsBillCard
+        metrics={metrics}
+        requests={requests}
+        onGoPricing={onGoPricing}
+      />
 
       {/* Quick Route Decision Previewer */}
       <div className="mac-card p-5">

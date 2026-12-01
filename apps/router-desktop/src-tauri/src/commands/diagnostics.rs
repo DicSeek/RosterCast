@@ -46,6 +46,20 @@ pub async fn open_config_dir() -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("无法打开配置目录: {e}"))?;
     }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("无法打开配置目录: {e}"))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("无法打开配置目录: {e}"))?;
+    }
     Ok(())
 }
 

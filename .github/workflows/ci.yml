@@ -1,9 +1,5 @@
 name: CI
 
-# 仓库没有其它发布流水线；这个工作流只复现 README「4. Run release verification gates」
-# 里手跑的那几道门禁：前端类型/构建 → Rust fmt / clippy / test → 离线路由评测。
-# 桌面端是 Windows 专用（Windows 凭据管理器、windows-sys、tray），因此在
-# windows-latest 上运行；Tauri 打包（NSIS/MSI）不放进 CI。
 on:
   push:
     branches: [main, master]
@@ -15,7 +11,11 @@ env:
 
 jobs:
   verify:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
 
     steps:
@@ -39,13 +39,8 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          # 与本地工具链一致（`npx pnpm --version` = 12.23.0）；`pnpm-workspace.yaml` 的
-          # `allowBuilds` 是 pnpm 11+ 的写法，pnpm 10 会把它当未知键。lockfileVersion 9.0
-          # 仍被当前 pnpm 直接读取（本地 `install --frozen-lockfile` 已通过）。
           version: 12
 
-      # 桌面 crate 在编译期嵌入 dist/（generate_context!），必须先构建前端，
-      # 否则 `cargo test/clippy --all-targets` 会因缺少前端资源失败。
       - name: Install frontend deps
         working-directory: apps/router-desktop
         run: pnpm install --frozen-lockfile

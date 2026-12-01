@@ -209,17 +209,29 @@ fn detect_local_clients_sync(
         claude_candidates.push(npm.join("claude.cmd"));
         gemini_candidates.push(npm.join("gemini.cmd"));
     }
-    // 其它常见包管理器的全局 bin 目录（参考 magpie 的 UserBinDirs）。
-    let mut extra_bin_dirs = vec![home.join(".bun").join("bin")];
+    // 其它常见包管理器的全局 bin 目录（Windows + macOS/Unix）。
+    let mut extra_bin_dirs = vec![
+        home.join(".bun").join("bin"),
+        home.join(".local").join("bin"),
+        home.join(".npm-global").join("bin"),
+    ];
+    #[cfg(target_os = "macos")]
+    {
+        extra_bin_dirs.push(std::path::PathBuf::from("/opt/homebrew/bin"));
+        extra_bin_dirs.push(std::path::PathBuf::from("/usr/local/bin"));
+    }
     if let Some(l) = &local_appdata {
         extra_bin_dirs.push(l.join("Volta").join("bin"));
         extra_bin_dirs.push(l.join("pnpm"));
     }
     for dir in &extra_bin_dirs {
+        codex_candidates.push(dir.join("codex"));
         codex_candidates.push(dir.join("codex.exe"));
         codex_candidates.push(dir.join("codex.cmd"));
+        claude_candidates.push(dir.join("claude"));
         claude_candidates.push(dir.join("claude.exe"));
         claude_candidates.push(dir.join("claude.cmd"));
+        gemini_candidates.push(dir.join("gemini"));
         gemini_candidates.push(dir.join("gemini.exe"));
         gemini_candidates.push(dir.join("gemini.cmd"));
     }

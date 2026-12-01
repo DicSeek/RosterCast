@@ -342,11 +342,13 @@ export function App() {
           config={config}
           status={status}
           metrics={metrics}
+          requests={requests}
           mockStatus={mockStatus}
           onChangeMode={handleChangeMode}
           onChangeAutoTarget={handleChangeAutoTarget}
           onStartMock={handleStartMock}
           onStopMock={handleStopMock}
+          onGoPricing={() => setActiveTab("providers")}
           mockBusy={mockBusy}
         />
       )}
@@ -366,12 +368,18 @@ export function App() {
       {activeTab === "traffic" && (
         <TrafficPage
           requests={requests}
+          metrics={metrics}
+          config={config}
           paused={trafficPaused}
           onTogglePause={() => setTrafficPaused((p) => !p)}
           onClear={async () => {
             await api.clearRecentRequests();
             setRequests([]);
           }}
+          onSaveConfig={async (next) => {
+            await handleSaveConfig(next, false);
+          }}
+          onGoPricing={() => setActiveTab("providers")}
         />
       )}
 
