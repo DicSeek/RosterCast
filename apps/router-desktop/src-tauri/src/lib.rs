@@ -263,7 +263,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&tray_menu)
-                .tooltip("Model Router — 本地大模型路由网关")
+                .tooltip("RosterCast — 本地大模型路由网关")
                 .on_menu_event(|app, event| {
                     let id = event.id().as_ref();
                     match id {
@@ -395,7 +395,7 @@ pub fn run() {
             commands::export_diagnostic_report,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Model Router desktop application");
+        .expect("error while running RosterCast desktop application");
 }
 
 fn show_main_window(app: &tauri::AppHandle) {

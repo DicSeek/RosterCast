@@ -109,7 +109,7 @@ export function Layout({
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold tracking-tight">
-              Model Router
+              RosterCast
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               V2 桌面路由网关
