@@ -158,6 +158,20 @@ impl ClientConfig for OpenCode {
             } else if entry.get("name").and_then(Value::as_str).is_none() {
                 entry.insert("name".to_string(), Value::String(name));
             }
+            if !entry.contains_key("reasoning") {
+                entry.insert("reasoning".to_string(), Value::Bool(true));
+            }
+            if !entry.contains_key("variants") {
+                entry.insert(
+                    "variants".to_string(),
+                    serde_json::json!({
+                        "low": { "reasoningEffort": "low" },
+                        "medium": { "reasoningEffort": "medium" },
+                        "high": { "reasoningEffort": "high" },
+                        "xhigh": { "reasoningEffort": "xhigh" }
+                    }),
+                );
+            }
             if fresh {
                 changes.push(format!("provider.{PROVIDER_ID}.models.{id} → 新增"));
             }

@@ -262,6 +262,7 @@ fn codex_model_entry(
             {"effort": "low", "description": ""},
             {"effort": "medium", "description": ""},
             {"effort": "high", "description": ""},
+            {"effort": "xhigh", "description": ""},
         ],
         "shell_type": "unified_exec",
         "visibility": "list",
@@ -406,7 +407,8 @@ mod tests {
                 json!([
                     {"effort": "low", "description": ""},
                     {"effort": "medium", "description": ""},
-                    {"effort": "high", "description": ""}
+                    {"effort": "high", "description": ""},
+                    {"effort": "xhigh", "description": ""}
                 ])
             );
             for key in [

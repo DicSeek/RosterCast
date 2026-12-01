@@ -21,15 +21,33 @@ const ENV_KEYS: [(&str, bool); 7] = [
     ("ANTHROPIC_DEFAULT_OPUS_MODEL", false),
 ];
 
+fn claude_code_model_alias(target_model: &str) -> String {
+    let trimmed = target_model.trim();
+    if let Some(id) = trimmed.strip_prefix("route/") {
+        if !id.is_empty() {
+            return format!("route-{id}/claude-sonnet-4-6");
+        }
+    }
+    match trimmed {
+        "auto" => "rostercast-auto/claude-sonnet-4-6".to_string(),
+        "fast" => "rostercast-fast/claude-haiku-4-5".to_string(),
+        "strong" => "rostercast-strong/claude-opus-4-6".to_string(),
+        other => other.to_string(),
+    }
+}
+
 fn env_entries(base_url: &str, token: &str, target_model: &str) -> Vec<(&'static str, String)> {
+    let primary = claude_code_model_alias(target_model);
+    let fast = claude_code_model_alias("fast");
+    let strong = claude_code_model_alias("strong");
     vec![
         ("ANTHROPIC_BASE_URL", base_url.to_string()),
         ("ANTHROPIC_AUTH_TOKEN", token.to_string()),
-        ("ANTHROPIC_MODEL", target_model.to_string()),
-        ("ANTHROPIC_SMALL_FAST_MODEL", "fast".to_string()),
-        ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "fast".to_string()),
-        ("ANTHROPIC_DEFAULT_SONNET_MODEL", target_model.to_string()),
-        ("ANTHROPIC_DEFAULT_OPUS_MODEL", "strong".to_string()),
+        ("ANTHROPIC_MODEL", primary.clone()),
+        ("ANTHROPIC_SMALL_FAST_MODEL", fast.clone()),
+        ("ANTHROPIC_DEFAULT_HAIKU_MODEL", fast),
+        ("ANTHROPIC_DEFAULT_SONNET_MODEL", primary),
+        ("ANTHROPIC_DEFAULT_OPUS_MODEL", strong),
     ]
 }
 
@@ -62,8 +80,8 @@ impl ClientConfig for ClaudeCode {
             .get("env")
             .and_then(|e| e.get("ANTHROPIC_MODEL"))
             .and_then(Value::as_str)
-            .map(str::to_string)
-            .or_else(|| obj.get("model").and_then(Value::as_str).map(str::to_string));
+            .or_else(|| obj.get("model").and_then(Value::as_str))
+            .map(|name| router_core::config::normalize_gateway_model_alias(name).into_owned());
         st.imported = base
             .and_then(Value::as_str)
             .map(|s| same_url(s, &ep.base()))
@@ -156,10 +174,22 @@ mod tests {
         let ep = Endpoints::with_target("127.0.0.1:8787", "tok", "route/team", Vec::new());
         let (text, _) = ClaudeCode::render(None, &ep, "t**k").unwrap();
         let obj = json::parse_object(&text, "x").unwrap();
-        assert_eq!(obj["env"]["ANTHROPIC_MODEL"], "route/team");
-        assert_eq!(obj["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"], "route/team");
-        assert_eq!(obj["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "fast");
-        assert_eq!(obj["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"], "strong");
+        assert_eq!(
+            obj["env"]["ANTHROPIC_MODEL"],
+            "route-team/claude-sonnet-4-6"
+        );
+        assert_eq!(
+            obj["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"],
+            "route-team/claude-sonnet-4-6"
+        );
+        assert_eq!(
+            obj["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+            "rostercast-fast/claude-haiku-4-5"
+        );
+        assert_eq!(
+            obj["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"],
+            "rostercast-strong/claude-opus-4-6"
+        );
         assert_eq!(
             ClaudeCode::status_from_raw(Some(&text), &ep)
                 .model

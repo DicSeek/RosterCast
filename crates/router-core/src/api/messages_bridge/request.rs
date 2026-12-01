@@ -297,6 +297,23 @@ pub fn messages_to_responses_body(
         }
     }
 
+    if let Some(effort) = obj
+        .get("output_config")
+        .and_then(|c| c.get("effort"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let mapped = match effort {
+            "max" => "xhigh",
+            other => other,
+        };
+        out.insert(
+            "reasoning".to_string(),
+            serde_json::json!({ "effort": mapped }),
+        );
+    }
+
     if let Some(schema) = obj
         .get("output_config")
         .and_then(|c| c.get("format"))

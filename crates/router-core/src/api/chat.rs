@@ -255,6 +255,38 @@ fn render_upstream_body(
     if let Some(choice) = tool_choice.and_then(|choice| render_tool_choice(&choice, wire)) {
         out.insert("tool_choice".to_string(), choice);
     }
+    if let Some(effort) = obj
+        .get("reasoning_effort")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            obj.get("reasoning")
+                .and_then(|r| r.get("effort"))
+                .and_then(Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        match wire {
+            Protocol::Responses => {
+                out.insert(
+                    "reasoning".to_string(),
+                    serde_json::json!({ "effort": effort }),
+                );
+            }
+            Protocol::Messages => {
+                if effort != "none" {
+                    let mapped = match effort {
+                        "xhigh" => "max",
+                        other => other,
+                    };
+                    out.insert(
+                        "output_config".to_string(),
+                        serde_json::json!({ "effort": mapped }),
+                    );
+                }
+            }
+        }
+    }
     Ok(out)
 }
 

@@ -1114,8 +1114,14 @@ mod tests {
         assert!(obj.get("apiKey").is_none());
         assert!(obj.get("apiBaseUrl").is_none());
         assert!(obj["env"].get("ANTHROPIC_API_KEY").is_none());
-        assert_eq!(obj["env"]["ANTHROPIC_MODEL"], "auto");
-        assert_eq!(obj["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"], "strong");
+        assert_eq!(
+            obj["env"]["ANTHROPIC_MODEL"],
+            "rostercast-auto/claude-sonnet-4-6"
+        );
+        assert_eq!(
+            obj["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"],
+            "rostercast-strong/claude-opus-4-6"
+        );
         assert!(out.changes.iter().any(|c| c.contains("ANTHROPIC_API_KEY")));
         assert!(!out.changes.iter().any(|c| c.contains(TOKEN)));
 
