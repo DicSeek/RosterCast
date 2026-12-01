@@ -753,6 +753,23 @@ export function ProvidersPage({
             <span className="font-mono">POST /v1/messages</span>
             <span className="text-slate-400">(Anthropic)</span>
           </label>
+          <label className="flex cursor-pointer items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={
+                draft.server.chat ??
+                (draft.server.responses || draft.server.messages)
+              }
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  server: { ...draft.server, chat: e.target.checked },
+                })
+              }
+            />
+            <span className="font-mono">POST /v1/chat/completions</span>
+            <span className="text-slate-400">(OpenAI 兼容)</span>
+          </label>
         </div>
       </div>
 
