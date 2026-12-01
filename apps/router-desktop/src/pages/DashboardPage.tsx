@@ -386,11 +386,11 @@ export function DashboardPage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-[14px] font-semibold">
-              <Sparkles className="h-4 w-4 text-[#007aff] dark:text-[#0a84ff]" />
-              快速试测
+              <Sparkles className="h-4 w-4 text-orange-500" />
+              试试会分给谁
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              输入一句提问，立即在本地看它会分给哪个模型（不发网络请求）。
+            <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+              随便输入一句提问，马上看软件会派给哪个模型（纯本地测试，不花钱）。
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">

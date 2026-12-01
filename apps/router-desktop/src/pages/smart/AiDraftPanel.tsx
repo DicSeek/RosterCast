@@ -65,31 +65,31 @@ export function AiDraftPanel({ config, base, candidate, instruction, onInstructi
   const currentRules = content(base);
   const classifierBoundary = base.classifier ? { enabled: base.classifier.enabled, max_input_chars: base.classifier.max_input_chars, timeout_ms: base.classifier.timeout_ms, on_error: base.classifier.on_error } : null;
   const changed = candidate && JSON.stringify(currentRules) !== JSON.stringify(content(candidate));
-  return <section className="rounded-2xl border border-[#007aff]/18 bg-[#007aff]/[0.04] p-4 space-y-3.5 dark:border-[#0a84ff]/25 dark:bg-[#0a84ff]/[0.06]" aria-label="AI 编排助手">
+  return <section className="rounded-2xl border border-[#ff7a45]/20 bg-[#fff8f4]/80 p-4 space-y-3.5 dark:border-[#fb923c]/25 dark:bg-[#2c221d]/70" aria-label="AI 编排助手">
     <div>
-      <h2 className="text-[14px] font-semibold">AI 帮我生成规则</h2>
-      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">用自然语言描述你想怎么分工，AI 生成草案后需你手动确认才会生效。</p>
+      <h2 className="text-[14px] font-semibold">一句话让 AI 帮你配好</h2>
+      <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">用大白话说清楚每个模型擅长干嘛，AI 会帮你生成一套分工方案，你点确认才会生效。</p>
     </div>
-    <label className="block space-y-1 text-xs"><span className="text-slate-500 dark:text-slate-400">规则描述</span>
-      <textarea aria-label="自然语言规则要求" value={instruction} onChange={(e) => onInstruction(e.target.value)} rows={3} maxLength={16000} placeholder="例如：写代码和排错交给 A，翻译和润色交给 B，日常闲聊交给 C" className={inputClass} disabled={busy} />
+    <label className="block space-y-1 text-xs"><span className="text-stone-500 dark:text-stone-400">你想怎么分工？</span>
+      <textarea aria-label="自然语言规则要求" value={instruction} onChange={(e) => onInstruction(e.target.value)} rows={3} maxLength={16000} placeholder="例如：写代码和排错交给 A，写文案和翻译交给 B，平时简单问答交给便宜的 C" className={inputClass} disabled={busy} />
     </label>
-    <label className="block space-y-1 text-xs"><span className="text-slate-500 dark:text-slate-400">使用的编排模型</span>
+    <label className="block space-y-1 text-xs"><span className="text-stone-500 dark:text-stone-400">请哪个模型帮你写配置</span>
       <select aria-label="编排助手" className={inputClass} value={assistant ? JSON.stringify({ provider: assistant.provider, id: assistant.id }) : ""} onChange={(e) => onAssistant(e.target.value)} disabled={busy}>
-        <option value="">请选择一个已配置的模型</option>
+        <option value="">选一个聪明点的模型来帮你配置</option>
         {config.models.filter((m) => m.capabilities.text).map((m) => <option key={JSON.stringify([m.provider, m.id])} value={JSON.stringify({ provider: m.provider, id: m.id })}>{m.provider} / {m.id}</option>)}
       </select>
     </label>
     <div className="space-y-2 rounded-xl border border-amber-500/20 bg-amber-500/8 p-3 text-xs dark:bg-amber-500/10">
-      <p className="font-medium text-amber-900 dark:text-amber-200">将发送给 {assistant ? `${assistant.provider} / ${assistant.id}` : "所选模型"} 的内容预览（不含密钥与真实对话）</p>
-      <details><summary className="cursor-pointer text-slate-600 dark:text-slate-300">查看发送的描述与当前配置（{memberInfo.length} 个模型）</summary>
+      <p className="font-medium text-amber-900 dark:text-amber-200">发送给 {assistant ? `${assistant.provider} / ${assistant.id}` : "所选模型"} 的内容（不含密钥与聊天记录）</p>
+      <details><summary className="cursor-pointer text-stone-600 dark:text-stone-300">点此展开查看具体发送的内容（{memberInfo.length} 个模型）</summary>
         <div className="mt-2 space-y-2 text-[11px]">
           <p className="whitespace-pre-wrap break-words">{instruction || "（尚未输入）"}</p>
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/[0.04] p-2 dark:bg-black/30">{JSON.stringify({ members: memberInfo, current_rules: currentRules, classifier_boundary: classifierBoundary }, null, 2)}</pre>
         </div>
       </details>
-      <label className="flex cursor-pointer items-center gap-2 text-amber-900 dark:text-amber-200"><input aria-label="同意发送所列内容" type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} disabled={busy} />我已确认内容，同意发送给所选模型生成草案</label>
+      <label className="flex cursor-pointer items-center gap-2 text-amber-900 dark:text-amber-200"><input aria-label="同意发送所列内容" type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} disabled={busy} />确认无误，让 AI 帮我生成方案</label>
     </div>
-    <button type="button" data-testid="generate-ai-draft" disabled={busy || !!candidate || !consent || !assistant || !instruction.trim() || base.members.length < 2} onClick={onGenerate} className="mac-btn-primary">{busy ? "生成中..." : "生成规则草案"}</button>
+    <button type="button" data-testid="generate-ai-draft" disabled={busy || !!candidate || !consent || !assistant || !instruction.trim() || base.members.length < 2} onClick={onGenerate} className="mac-btn-primary">{busy ? "正在生成方案..." : "生成方案给我看看"}</button>
     {busy && waitWarning && <div role="alert" className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-xs font-medium text-amber-900 dark:text-amber-200">已等待超过 2 分钟，模型仍在生成中…</div>}
     {!!warnings.length && <div role="alert" className="space-y-1 rounded-xl border border-amber-400/40 p-2.5 text-xs text-amber-800 dark:text-amber-200">{warnings.map((warning, i) => <p key={i}>{warning}</p>)}</div>}
     {candidate && <div className="space-y-3" data-testid="ai-candidate">

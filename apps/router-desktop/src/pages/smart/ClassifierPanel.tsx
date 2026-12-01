@@ -21,36 +21,36 @@ export function ClassifierPanel({ value, models, strictBudget, onChange }: {
           timeout_ms: 3000, max_input_chars: 2000, on_error: "fallback_to_rules_or_default",
           include_member_responsibilities: true,
         } : null)} />
-      远程语义分类器（可选，默认关闭）
+      拿不准时让小模型帮忙分拣（可选，默认关闭）
     </label>
-    <p className="text-xs text-slate-500 dark:text-slate-400">本地规则和分工都无法判定时，才询问一次所选模型；默认关闭，零额外调用费用。</p>
+    <p className="text-xs text-stone-500 dark:text-stone-400">本地规则和分工都判不出来时，才花极少费用问一次你选的小模型“这题该交给谁”；默认关闭，完全免费。</p>
     {enabled && value && <>
       <div role="note" aria-label="分类器隐私与计费提示" className="rounded-xl border border-amber-500/20 bg-amber-500/8 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
-        <span className="font-medium">费用与隐私：</span>
-        仅发送当前这一条用户提问（截断至 {value.max_input_chars} 字符），不含历史消息与密钥；触发时会产生一次额外调用，失败不重试。
-        {strictBudget != null && <span className="ml-1">已开启预算上限（${strictBudget}），超预算时自动跳过。</span>}
+        <span className="font-medium">提醒：</span>
+        只会把你当前这一句话（最多 {value.max_input_chars} 字）发给选中的小模型，不会发历史对话或密钥；每次帮忙分拣会多算一次小模型费用，失败不重试。
+        {strictBudget != null && <span className="ml-1">已设预算上限（${strictBudget}），超预算会自动跳过。</span>}
       </div>
       <div className="grid gap-3 text-xs sm:grid-cols-2">
-        <label className="space-y-1 sm:col-span-2"><span className="text-slate-500 dark:text-slate-400">分类模型</span>
+        <label className="space-y-1 sm:col-span-2"><span className="text-stone-500 dark:text-stone-400">请哪个小模型帮忙分拣</span>
           <select aria-label="分类器模型" className={inputClass} value={JSON.stringify(value.model)} onChange={(event) => patch({ model: JSON.parse(event.target.value) })}>
-            <option value={JSON.stringify({ provider: "", id: "" })}>请选择一个便宜且快速的模型</option>
+            <option value={JSON.stringify({ provider: "", id: "" })}>选一个便宜又快的模型（如 Flash / Mini）</option>
             {!textModels.some((model) => model.provider === value.model.provider && model.id === value.model.id) && value.model.id && <option value={JSON.stringify(value.model)}>不可用：{value.model.provider} / {value.model.id}（请重选）</option>}
             {textModels.map((model) => <option key={JSON.stringify([model.provider, model.id])} value={JSON.stringify({ provider: model.provider, id: model.id })}>{model.provider} / {model.id}</option>)}
           </select>
         </label>
-        <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">分类失败时</span>
+        <label className="space-y-1"><span className="text-stone-500 dark:text-stone-400">小模型超时或出错时</span>
           <select aria-label="分类器失败策略" className={inputClass} value={value.on_error} onChange={(event) => patch({ on_error: event.target.value as ClassifierFallback })}>
-            <option value="fallback_to_rules_or_default">按未命中策略处理</option>
-            <option value="reject">直接拒绝请求</option>
+            <option value="fallback_to_rules_or_default">交给默认兜底模型</option>
+            <option value="reject">直接拒绝</option>
           </select>
         </label>
-        <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">超时上限（ms，默认 3000）</span>
+        <label className="space-y-1"><span className="text-stone-500 dark:text-stone-400">最多等几毫秒（默认 3000）</span>
           <input aria-label="分类器超时" type="number" min={500} max={15000} step={1} className={inputClass} value={Number.isNaN(value.timeout_ms) ? "" : value.timeout_ms} onChange={(event) => patch({ timeout_ms: event.target.valueAsNumber })} />
         </label>
-        <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">最大发送字数（默认 2000）</span>
+        <label className="space-y-1"><span className="text-stone-500 dark:text-stone-400">最多发多少字给它看（默认 2000）</span>
           <input aria-label="分类器最大发送字符数" type="number" min={200} max={8000} step={1} className={inputClass} value={Number.isNaN(value.max_input_chars) ? "" : value.max_input_chars} onChange={(event) => patch({ max_input_chars: event.target.valueAsNumber })} />
         </label>
-        <label className="flex items-center gap-2 self-end pb-1.5 text-slate-600 dark:text-slate-300"><input aria-label="发送成员职责与规则名" type="checkbox" checked={value.include_member_responsibilities} onChange={(event) => patch({ include_member_responsibilities: event.target.checked })} />附带分工说明供参考</label>
+        <label className="flex items-center gap-2 self-end pb-1.5 text-stone-600 dark:text-stone-300"><input aria-label="发送成员职责与规则名" type="checkbox" checked={value.include_member_responsibilities} onChange={(event) => patch({ include_member_responsibilities: event.target.checked })} />把各模型的分工说明也告诉它</label>
       </div>
     </>}
   </section>;

@@ -450,7 +450,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
           <div>
             <h1 className="text-[16px] font-semibold tracking-tight">智能路由</h1>
             <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-              把多个模型编成一个路由组，按任务类型在本地自动分流；远程分类器默认关闭，零额外费用。
+              把不同特长的模型编成一组，提问时自动交给最合适的那一个——默认纯本地判断，不花额外费用。
             </p>
           </div>
         </div>
@@ -591,22 +591,22 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
             <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#efe5d8] bg-gradient-to-r from-[#fff8f1] via-[#fff5f5] to-[#f4f7ff] px-3.5 py-2.5 text-[11px] font-medium dark:border-white/[0.08] dark:from-[#2b231e] dark:via-[#292123] dark:to-[#222430]">
               <button type="button" onClick={() => setActiveSection("advanced")} className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-orange-700 shadow-sm ring-1 ring-orange-500/15 transition-transform hover:scale-[1.02] dark:bg-white/10 dark:text-orange-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-                优先规则 · {selectedHardRules.length}
+                强制规则 · {selectedHardRules.length}
               </button>
               <ArrowRight className="h-3.5 w-3.5 text-stone-400" />
               <button type="button" onClick={() => setActiveSection("roles")} className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-indigo-700 shadow-sm ring-1 ring-indigo-500/15 transition-transform hover:scale-[1.02] dark:bg-white/10 dark:text-indigo-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                本地分工 · {selected.roles?.length ?? 0}
+                按任务分工 · {selected.roles?.length ?? 0}
               </button>
               <ArrowRight className="h-3.5 w-3.5 text-stone-400" />
               <button type="button" onClick={() => setActiveSection("advanced")} className={`inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 shadow-sm ring-1 transition-transform hover:scale-[1.02] dark:bg-white/10 ${selected.classifier?.enabled ? "text-purple-700 ring-purple-500/20 dark:text-purple-300" : "text-stone-500 ring-black/[0.06] dark:text-stone-400"}`}>
                 <Sparkles className="h-3 w-3" />
-                远程分类 · {selected.classifier?.enabled ? "已开" : "关闭"}
+                小模型分拣 · {selected.classifier?.enabled ? "已开" : "未开"}
               </button>
               <ArrowRight className="h-3.5 w-3.5 text-stone-400" />
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-emerald-700 shadow-sm ring-1 ring-emerald-500/15 dark:bg-white/10 dark:text-emerald-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                {selected.on_no_match === "default" ? `兜底 · ${selected.default_member.id.split("/").pop()}` : "未命中拒绝"}
+                {selected.on_no_match === "default" ? `默认兜底 · ${selected.default_member.id.split("/").pop()}` : "分不清就拒绝"}
               </span>
             </div>
 
@@ -615,9 +615,9 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
               <div className="inline-flex rounded-xl bg-[#efe9e1]/80 p-1 dark:bg-white/[0.08]">
                 {(
                   [
-                    ["roles", `分工与成员 (${selected.roles?.length ?? 0})`],
-                    ["advanced", `规则与分类器${selectedHardRules.length ? ` (${selectedHardRules.length})` : ""}`],
-                    ["preview", "离线测试"],
+                    ["roles", `模型与分工 (${selected.roles?.length ?? 0})`],
+                    ["advanced", `进阶设置与 AI 帮配${selectedHardRules.length ? ` (${selectedHardRules.length})` : ""}`],
+                    ["preview", "试试看效果"],
                   ] as const
                 ).map(([tabId, label]) => (
                   <button
@@ -657,7 +657,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
               <div className="space-y-5">
                 <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                   <label className="space-y-1">
-                    <span className="text-slate-500 dark:text-slate-400">组 ID（对外调用名：route/组ID）</span>
+                    <span className="text-slate-500 dark:text-slate-400">调用代号（客户端里填：route/代号）</span>
                     <input
                       value={selected.id}
                       onChange={(event) => {
@@ -667,11 +667,11 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-slate-500 dark:text-slate-400">备注说明（选填）</span>
+                    <span className="text-slate-500 dark:text-slate-400">用途备注（选填）</span>
                     <input
                       value={selected.description}
                       onChange={(event) => updateSelected({ ...selected, description: event.target.value })}
-                      placeholder="例如：日常编码与写作自动分流"
+                      placeholder="例如：写代码用强的，写文案用文笔好的，日常闲聊用便宜的"
                       className={inputClass}
                     />
                   </label>
@@ -680,18 +680,18 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-[14px] font-semibold">参与模型</h2>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">勾选至少 2 个模型，分流只会在这里面选。</p>
+                      <h2 className="text-[14px] font-semibold">本组可用模型</h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">至少勾 2 个模型，之后所有提问只会在这几个模型里分配。</p>
                     </div>
                     <label className="flex items-center gap-2 text-xs">
-                      <span className="text-slate-500 dark:text-slate-400">无法判断时</span>
+                      <span className="text-slate-500 dark:text-slate-400">分不清该给谁时</span>
                       <select
                         value={selected.on_no_match}
                         onChange={(event) => updateSelected({ ...selected, on_no_match: event.target.value as "default" | "reject" })}
                         className={selectClass}
                       >
-                        <option value="default">交给默认模型</option>
-                        <option value="reject">拒绝请求</option>
+                        <option value="default">交给默认兜底模型</option>
+                        <option value="reject">直接拒绝</option>
                       </select>
                     </label>
                   </div>
@@ -746,15 +746,15 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                 <section className="mac-inset space-y-3 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-[14px] font-semibold">优先硬规则（{selectedHardRules.length} 条）</h2>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">最先匹配，适合 100% 确定的强制条件（如带图、结构化输出或固定关键词）。</p>
+                      <h2 className="text-[14px] font-semibold">强制指定规则（{selectedHardRules.length} 条）</h2>
+                      <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">优先级最高。适合铁律条件，比如「只要发了图片就交给 A」「只要工具报错就交给 B」。</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => updateHardRules([...selectedHardRules, blankRule(selected.members[0] ?? { provider: "", id: "" })])}
                       className="mac-btn-secondary !py-1 !text-xs"
                     >
-                      <Plus className="h-3.5 w-3.5" /> 添加规则
+                      <Plus className="h-3.5 w-3.5" /> 添加一条
                     </button>
                   </div>
                   <div className="space-y-3">
@@ -779,7 +779,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                         onRemove={() => updateHardRules(selectedHardRules.filter((_, i) => i !== index))}
                       />
                     ))}
-                    {selectedHardRules.length === 0 && <p className="rounded-xl border border-dashed border-black/[0.1] p-4 text-center text-xs text-slate-400 dark:border-white/[0.12]">暂无优先硬规则，请求将直接进入任务分工判定。</p>}
+                    {selectedHardRules.length === 0 && <p className="rounded-xl border border-dashed border-black/[0.1] p-4 text-center text-xs text-stone-400 dark:border-white/[0.12]">还没有强制规则，提问会直接按「模型与分工」来分配。</p>}
                   </div>
                 </section>
 
@@ -787,9 +787,9 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                   <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold">
                     <input type="checkbox" checked={selected.allow_member_fallback ?? false}
                       onChange={(event) => updateSelected({ ...selected, allow_member_fallback: event.target.checked })} />
-                    允许同组故障转移（默认关闭）
+                    主模型用不了时，自动切到备用模型（默认关闭）
                   </label>
-                  <p className="text-slate-500 dark:text-slate-400">仅在主模型不满足能力/上下文要求或无法建立连接时，按顺序切到已配置的同组备选模型；不会对 429/5xx 盲目重试。</p>
+                  <p className="text-stone-500 dark:text-stone-400">如果原本选中的模型不支持图片、字数超限或连不上，就按顺序换本组的备用模型顶上；遇到限流或报错不会乱重试。</p>
                 </div>
 
                 <ClassifierPanel value={selected.classifier} models={models}
@@ -810,9 +810,9 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
             {activeSection === "preview" && (
               <section className="space-y-3.5">
                 <div>
-                  <h2 className="text-[14px] font-semibold">离线路由测试</h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">使用当前草稿在本地模拟分流结果，不写磁盘、不发网络请求。</p>
-                  {selected.classifier?.enabled && <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">提示：离线测试仅演练本地规则与分工，不会调用远程分类器。</p>}
+                  <h2 className="text-[14px] font-semibold">试试看会分给哪个模型</h2>
+                  <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">随便输入一句你平时会问的话，立刻在本地看分配结果，不花钱也不发网络请求。</p>
+                  {selected.classifier?.enabled && <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">提示：这里只测本地规则和分工，不会真的去问远程小模型。</p>}
                 </div>
                 <textarea
                   value={previewText}

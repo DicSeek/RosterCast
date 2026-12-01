@@ -8,7 +8,7 @@ import { PreviewDecision } from "./PreviewDecision";
 
 const inputClass = "mac-input";
 export const templateNames: Record<RoleBuiltinTemplate, string> = {
-  engineering_analysis: "工程与研究分析", writing_translation: "写作、翻译与摘要", general_light: "日常轻任务",
+  engineering_analysis: "写代码 / 排错 / 技术分析", writing_translation: "写作 / 翻译 / 总结", general_light: "简单问答 / 日常闲聊",
 };
 const templateAccent: Record<string, { border: string; badge: string; label: string }> = {
   engineering_analysis: { border: "border-l-[#6366f1]", badge: "from-[#6366f1] to-[#3b82f6]", label: "工程" },
@@ -48,8 +48,8 @@ export function RolePanel({ group, config, onChange }: { group: RouteGroup; conf
   return <section aria-label="成员职责与本地特征" className="space-y-3.5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h2 className="text-[14px] font-semibold">任务分工</h2>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">按任务类型把请求分给最合适的模型，本地直接判定、零延迟。</p>
+        <h2 className="text-[14px] font-semibold">按任务分工</h2>
+        <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">告诉软件哪类活交给哪个模型干，提问时本地毫秒级自动识别。</p>
       </div>
       <button type="button" onClick={add} className="mac-btn-secondary !py-1 !text-xs"><Plus className="h-3.5 w-3.5" />添加分工</button>
     </div>
@@ -67,10 +67,10 @@ export function RolePanel({ group, config, onChange }: { group: RouteGroup; conf
           </div>
           <div className="grid flex-1 gap-3 sm:grid-cols-3">
             <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">分工名称</span><input aria-label={`职责名称 ${i + 1}`} className={inputClass} value={role.name} onChange={(e) => patch(i, { ...role, name: e.target.value })} /></label>
-            <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">负责模型</span><RouteMemberSelect value={role.target} members={group.members} models={config.models} onChange={(target) => patch(i, { ...role, target, fallback_members: role.fallback_members?.filter((m) => m.provider !== target.provider || m.id !== target.id) })} /></label>
-            <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">内置识别模板</span>
+            <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">交给哪个模型</span><RouteMemberSelect value={role.target} members={group.members} models={config.models} onChange={(target) => patch(i, { ...role, target, fallback_members: role.fallback_members?.filter((m) => m.provider !== target.provider || m.id !== target.id) })} /></label>
+            <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">擅长哪类任务</span>
               <select aria-label={`职责模板 ${i + 1}`} className={inputClass} value={evidence.builtin_template ?? ""} onChange={(e) => setEvidence({ builtin_template: (e.target.value || null) as RoleBuiltinTemplate | null })}>
-                <option value="">无（仅用自定义特征）</option>
+                <option value="">自定义（自己填关键词）</option>
                 {Object.entries(templateNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
               </select>
             </label>
@@ -81,8 +81,8 @@ export function RolePanel({ group, config, onChange }: { group: RouteGroup; conf
           <input className={inputClass} value={role.description ?? ""} onChange={(e) => patch(i, { ...role, description: e.target.value })} placeholder="例如：负责写代码、排查报错与架构分析" />
         </label>
         <details className="rounded-lg border border-black/[0.06] bg-white/70 px-3 py-2 text-xs dark:border-white/[0.07] dark:bg-black/20">
-          <summary className="cursor-pointer select-none font-medium text-slate-600 dark:text-slate-300">
-            自定义识别词与标识（<code className="font-mono text-[11px]">{role.id}</code>{advCount > 0 ? ` · ${advCount} 项` : ""}）
+          <summary className="cursor-pointer select-none font-medium text-stone-600 dark:text-stone-300">
+            高级：自定义关键词（一般不用改 · <code className="font-mono text-[11px]">{role.id}</code>{advCount > 0 ? ` · ${advCount} 项` : ""}）
           </summary>
           <div className="mt-3 space-y-3">
             <label className="block max-w-xs space-y-1"><span className="text-slate-500">分工 ID</span><input aria-label={`职责 ID ${i + 1}`} className={`font-mono ${inputClass}`} value={role.id} onChange={(e) => patch(i, { ...role, id: e.target.value })} /></label>
@@ -98,8 +98,8 @@ export function RolePanel({ group, config, onChange }: { group: RouteGroup; conf
           </div>
         </details>
         <details className="rounded-lg border border-black/[0.06] bg-white/70 px-3 py-2 text-xs dark:border-white/[0.07] dark:bg-black/20">
-          <summary className="cursor-pointer select-none font-medium text-slate-600 dark:text-slate-300">
-            回归测试样例（{posCount} 正例 / {negCount} 反例）
+          <summary className="cursor-pointer select-none font-medium text-stone-600 dark:text-stone-300">
+            测试例句（检查配得准不准 · {posCount} 正例 / {negCount} 反例）
           </summary>
           <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
             <StringListInput label={`职责 ${i + 1} 正例`} value={role.positive_examples} onChange={(positive_examples) => patch(i, { ...role, positive_examples })} placeholder="写数据库迁移脚本" />
