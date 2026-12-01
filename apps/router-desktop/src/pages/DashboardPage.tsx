@@ -278,13 +278,18 @@ export function DashboardPage({
       {/* Metrics Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="mac-card p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            本次总请求
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+              本次总请求
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#38bdf8] to-[#2563eb] text-white shadow-sm">
+              <Gauge className="h-3.5 w-3.5" />
+            </span>
           </div>
           <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
             {metrics.total_requests}
           </div>
-          <div className="mt-2 flex gap-3 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+          <div className="mt-2 flex gap-3 text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
             <span>成功 {metrics.completed_requests}</span>
             <span>拦截 {metrics.rejected_requests}</span>
             <span>失败 {metrics.failed_requests}</span>
@@ -292,51 +297,66 @@ export function DashboardPage({
         </div>
 
         <div className="mac-card p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            轻量 vs 旗舰占比
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+              轻量 vs 旗舰占比
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#ff7e5f] to-[#f43f5e] text-white shadow-sm">
+              <Zap className="h-3.5 w-3.5" />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline justify-between tabular-nums">
             <span className="text-lg font-semibold text-emerald-600 dark:text-emerald-400">
               轻量 {flashPct}%
             </span>
-            <span className="text-sm font-semibold text-[#5856d6] dark:text-[#a5a3ff]">
+            <span className="text-sm font-semibold text-orange-600 dark:text-orange-400">
               旗舰 {flagshipPct}%
             </span>
           </div>
-          <div className="mt-2.5 flex h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
+          <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
             <div
-              className="bg-emerald-500 transition-all"
+              className="bg-gradient-to-r from-emerald-400 to-teal-500 transition-all"
               style={{ width: `${flashPct}%` }}
             />
             <div
-              className="bg-[#5856d6] transition-all"
+              className="bg-gradient-to-r from-orange-400 to-rose-500 transition-all"
               style={{ width: `${flagshipPct}%` }}
             />
           </div>
-          <div className="mt-2 flex justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+          <div className="mt-2 flex justify-between text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
             <span>轻量 {metrics.flash_requests} 次</span>
             <span>旗舰 {metrics.flagship_requests} 次</span>
           </div>
         </div>
 
         <div className="mac-card p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            累计 Token
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+              累计 Token
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#a855f7] to-[#6366f1] text-white shadow-sm">
+              <Sparkles className="h-3.5 w-3.5" />
+            </span>
           </div>
           <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
             {(
               metrics.total_input_tokens + metrics.total_output_tokens
             ).toLocaleString()}
           </div>
-          <div className="mt-2 flex gap-3 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+          <div className="mt-2 flex gap-3 text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
             <span>输入 {metrics.total_input_tokens.toLocaleString()}</span>
             <span>输出 {metrics.total_output_tokens.toLocaleString()}</span>
           </div>
         </div>
 
         <div className="mac-card p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            估算节省（对比全旗舰）
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+              估算节省（对比全旗舰）
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#34d399] to-[#059669] text-white shadow-sm">
+              <FlaskConical className="h-3.5 w-3.5" />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2 tabular-nums">
             <span className="text-2xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400">

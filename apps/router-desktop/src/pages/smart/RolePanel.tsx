@@ -10,6 +10,12 @@ const inputClass = "mac-input";
 export const templateNames: Record<RoleBuiltinTemplate, string> = {
   engineering_analysis: "工程与研究分析", writing_translation: "写作、翻译与摘要", general_light: "日常轻任务",
 };
+const templateAccent: Record<string, { border: string; badge: string; label: string }> = {
+  engineering_analysis: { border: "border-l-[#6366f1]", badge: "from-[#6366f1] to-[#3b82f6]", label: "工程" },
+  writing_translation: { border: "border-l-[#f97316]", badge: "from-[#fb923c] to-[#f43f5e]", label: "写作" },
+  general_light: { border: "border-l-[#10b981]", badge: "from-[#34d399] to-[#059669]", label: "轻量" },
+  custom: { border: "border-l-[#f59e0b]", badge: "from-[#fbbf24] to-[#f97316]", label: "自定" },
+};
 
 export function RolePanel({ group, config, onChange }: { group: RouteGroup; config: Config; onChange: (group: RouteGroup) => void }) {
   const roles = group.roles ?? [];
@@ -53,8 +59,12 @@ export function RolePanel({ group, config, onChange }: { group: RouteGroup; conf
       const advCount = (evidence.deliverables?.length ?? 0) + (evidence.actions?.length ?? 0) + (evidence.action_object_patterns?.length ?? 0) + (evidence.independent_signals?.length ?? 0) + (evidence.exclusions?.length ?? 0) + (evidence.light_task_mode ? 1 : 0);
       const posCount = role.positive_examples?.length ?? 0;
       const negCount = role.negative_examples?.length ?? 0;
-      return <div key={i} className="mac-inset space-y-3 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      const accent = templateAccent[evidence.builtin_template ?? "custom"] ?? templateAccent.custom;
+      return <div key={i} className={`mac-inset space-y-3 border-l-[3.5px] ${accent.border} p-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${accent.badge} text-[11px] font-semibold text-white shadow-sm`}>
+            {accent.label}
+          </div>
           <div className="grid flex-1 gap-3 sm:grid-cols-3">
             <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">分工名称</span><input aria-label={`职责名称 ${i + 1}`} className={inputClass} value={role.name} onChange={(e) => patch(i, { ...role, name: e.target.value })} /></label>
             <label className="space-y-1"><span className="text-slate-500 dark:text-slate-400">负责模型</span><RouteMemberSelect value={role.target} members={group.members} models={config.models} onChange={(target) => patch(i, { ...role, target, fallback_members: role.fallback_members?.filter((m) => m.provider !== target.provider || m.id !== target.id) })} /></label>

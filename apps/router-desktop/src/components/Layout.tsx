@@ -42,22 +42,22 @@ interface LayoutProps {
 
 const NAV_GROUPS: {
   title: string;
-  items: { id: NavTab; label: string; icon: typeof LayoutDashboard }[];
+  items: { id: NavTab; label: string; icon: typeof LayoutDashboard; badgeBg: string }[];
 }[] = [
   {
     title: "工作台",
     items: [
-      { id: "dashboard", label: "总览", icon: LayoutDashboard },
-      { id: "smart-routes", label: "智能路由", icon: Route },
-      { id: "traffic", label: "实时流量", icon: Activity },
+      { id: "dashboard", label: "总览", icon: LayoutDashboard, badgeBg: "from-[#38bdf8] to-[#2563eb]" },
+      { id: "smart-routes", label: "智能路由", icon: Route, badgeBg: "from-[#ff7e5f] to-[#f43f5e]" },
+      { id: "traffic", label: "实时流量", icon: Activity, badgeBg: "from-[#34d399] to-[#059669]" },
     ],
   },
   {
     title: "配置",
     items: [
-      { id: "providers", label: "模型与供应商", icon: Server },
-      { id: "clients", label: "客户端接入", icon: Plug },
-      { id: "settings", label: "设置", icon: Settings },
+      { id: "providers", label: "模型与供应商", icon: Server, badgeBg: "from-[#a855f7] to-[#6366f1]" },
+      { id: "clients", label: "客户端接入", icon: Plug, badgeBg: "from-[#fbbf24] to-[#f97316]" },
+      { id: "settings", label: "设置", icon: Settings, badgeBg: "from-[#78716c] to-[#44403c]" },
     ],
   },
 ];
@@ -112,11 +112,11 @@ export function Layout({
           };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#f6f6f8] text-[#1d1d1f] dark:bg-[#141416] dark:text-[#f5f5f7]">
-      {/* Left Navigation Sidebar (macOS Sonoma/Sequoia vibrancy style) */}
-      <aside className="flex w-[228px] shrink-0 flex-col border-r border-black/[0.06] bg-[#eceef2]/80 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#1c1c1f]/90">
+    <div className="flex h-screen w-screen overflow-hidden text-[#1f1b18] dark:text-[#f7f4f0]">
+      {/* Left Navigation Sidebar (Warm macOS Sonoma/Sequoia vibrancy) */}
+      <aside className="flex w-[236px] shrink-0 flex-col border-r border-white/60 bg-white/55 backdrop-blur-2xl dark:border-white/[0.08] dark:bg-[#1e1b19]/75">
         <div className="flex h-16 items-center gap-3 px-4">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#0a84ff] via-[#3478f6] to-[#5e5ce6] text-white shadow-[0_3px_10px_rgba(10,132,255,0.32),inset_0_1px_0_rgba(255,255,255,0.35)]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-gradient-to-br from-[#ff7a45] via-[#f43f5e] to-[#7c3aed] text-white shadow-[0_4px_12px_rgba(244,63,94,0.34),inset_0_1px_0_rgba(255,255,255,0.4)]">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="6" cy="12" r="2.2" fill="currentColor" stroke="none" />
               <path d="M8.5 12h4.2c1.8 0 2.8-4.5 5.3-4.5" />
@@ -126,19 +126,19 @@ export function Layout({
             </svg>
           </div>
           <div className="min-w-0">
-            <div className="truncate text-[14px] font-semibold tracking-tight">
+            <div className="truncate text-[15px] font-semibold tracking-tight">
               RosterCast
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="text-[11px] text-stone-500 dark:text-stone-400">
               本地智能路由
             </div>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-4 px-2.5 py-2">
+        <nav className="flex-1 space-y-5 px-3 py-2">
           {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-0.5">
-              <div className="px-3 pb-1 text-[11px] font-medium tracking-wide text-slate-400 dark:text-slate-500">
+            <div key={group.title} className="space-y-1">
+              <div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-stone-400 dark:text-stone-500">
                 {group.title}
               </div>
               {group.items.map((item) => {
@@ -149,13 +149,15 @@ export function Layout({
                     key={item.id}
                     type="button"
                     onClick={() => onSelectTab(item.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-all ${
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium transition-all ${
                       active
-                        ? "bg-white text-[#007aff] shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:bg-white/[0.12] dark:text-[#64d2ff] dark:shadow-none"
-                        : "text-slate-600 hover:bg-black/[0.04] hover:text-[#1d1d1f] dark:text-slate-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
+                        ? "bg-white/95 text-[#1f1b18] shadow-[0_2px_8px_rgba(120,78,44,0.08)] ring-1 ring-black/[0.04] dark:bg-white/[0.13] dark:text-white dark:ring-white/[0.08] dark:shadow-none"
+                        : "text-stone-600 hover:bg-white/55 hover:text-[#1f1b18] dark:text-stone-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-gradient-to-br ${item.badgeBg} text-white shadow-[0_2px_5px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.3)]`}>
+                      <Icon className="h-3.5 w-3.5" />
+                    </span>
                     <span className="truncate">{item.label}</span>
                   </button>
                 );
@@ -164,22 +166,22 @@ export function Layout({
           ))}
         </nav>
 
-        <div className="border-t border-black/[0.06] p-3 dark:border-white/[0.08]">
+        <div className="border-t border-black/[0.05] p-3 dark:border-white/[0.08]">
           <button
             type="button"
             onClick={onToggleTheme}
-            className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] bg-black/[0.02] px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-black/[0.05] dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08]"
+            className="flex w-full items-center justify-between rounded-xl border border-white/70 bg-white/60 px-3 py-1.5 text-xs font-medium text-stone-600 transition-all hover:bg-white/90 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-stone-300 dark:hover:bg-white/[0.1]"
           >
             <span className="flex items-center gap-2">
               {theme === "dark" ? (
-                <Moon className="h-3.5 w-3.5" />
+                <Moon className="h-3.5 w-3.5 text-amber-400" />
               ) : (
-                <Sun className="h-3.5 w-3.5" />
+                <Sun className="h-3.5 w-3.5 text-orange-500" />
               )}
               外观：{theme === "system" ? "跟随系统" : theme === "dark" ? "深色" : "浅色"}
             </span>
           </button>
-          <div className="mt-2.5 flex items-center justify-between px-1 text-[11px] text-slate-400">
+          <div className="mt-2.5 flex items-center justify-between px-1 text-[11px] text-stone-400">
             <span>仅本机运行</span>
             <span className="tabular-nums">v0.2.0</span>
           </div>
@@ -189,7 +191,7 @@ export function Layout({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Persistent Top Status Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-black/[0.06] bg-white/75 px-6 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#1c1c1e]/80">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/60 bg-white/50 px-6 backdrop-blur-2xl dark:border-white/[0.08] dark:bg-[#1e1b19]/70">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
               <span className="relative flex h-2.5 w-2.5">

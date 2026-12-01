@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Plus, Route, Save, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Copy, Plus, Route, Save, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { validateHybridGroup } from "../lib/hybridValidation";
 import { PreviewDecision } from "./smart/PreviewDecision";
@@ -26,6 +26,17 @@ interface SmartRoutesPageProps {
 const inputClass = "mac-input";
 const selectClass =
   "rounded-lg border border-black/[0.1] bg-white px-2.5 py-1.5 text-[13px] text-[#1d1d1f] outline-none focus:border-[#007aff] dark:border-white/[0.12] dark:bg-[#2c2c2e] dark:text-[#f5f5f7]";
+
+function formatConfigWarning(raw: string): string {
+  const overlap = raw.match(/hard rule '([^']+)' PotentialOverlap by earlier rule '([^']+)'/);
+  if (overlap) {
+    return `规则顺序提醒：「${overlap[1]}」与排在前面的「${overlap[2]}」可能同时满足，届时将优先执行前面的规则。`;
+  }
+  if (raw.includes("server.messages is enabled") && raw.includes("translated to a Responses upstream")) {
+    return "协议桥接提示：已开启 Messages 入口，当前将自动转发至 Responses 上游模型。";
+  }
+  return raw;
+}
 
 function memberKey(member: RouteMember): string {
   return `${member.provider}::${member.id}`;
@@ -432,13 +443,13 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   return (
     <fieldset disabled={saving || aiBusy} className="mx-auto min-w-0 max-w-6xl space-y-5 border-0 p-0">
       <div className="mac-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#007aff]/10 text-[#007aff] dark:bg-[#0a84ff]/20 dark:text-[#64d2ff]">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#ff7e5f] to-[#f43f5e] text-white shadow-[0_4px_12px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.35)]">
             <Route className="h-5 w-5" />
           </div>
           <div>
             <h1 className="text-[16px] font-semibold tracking-tight">智能路由</h1>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
               把多个模型编成一个路由组，按任务类型在本地自动分流；远程分类器默认关闭，零额外费用。
             </p>
           </div>
@@ -492,8 +503,8 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                 }}
                 className={`w-full rounded-xl px-3 py-2.5 text-left transition-all ${
                   index === selectedIndex
-                    ? "bg-[#007aff]/10 text-[#007aff] dark:bg-[#0a84ff]/20 dark:text-[#64d2ff]"
-                    : "hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    ? "bg-gradient-to-r from-[#ff7a45]/14 to-[#f43f5e]/10 text-[#c2410c] ring-1 ring-[#ff7a45]/25 dark:from-[#ff7a45]/22 dark:to-[#f43f5e]/15 dark:text-[#fdba74]"
+                    : "hover:bg-black/[0.035] dark:hover:bg-white/[0.06]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -552,53 +563,93 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                   </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2.5">
-                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={selected.enabled}
-                    onChange={(event) => updateSelected({ ...selected, enabled: event.target.checked })}
-                  />
-                  启用
-                </label>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={selected.enabled}
+                  aria-label="启用此路由组"
+                  onClick={() => updateSelected({ ...selected, enabled: !selected.enabled })}
+                  className="inline-flex items-center gap-2 text-xs font-medium text-stone-600 dark:text-stone-300"
+                >
+                  <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${selected.enabled ? "bg-[#34c759]" : "bg-stone-300 dark:bg-stone-600"}`}>
+                    <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${selected.enabled ? "translate-x-[18px]" : "translate-x-[2px]"}`} />
+                  </span>
+                  {selected.enabled ? "已开启" : "已暂停"}
+                </button>
                 <button
                   type="button"
                   onClick={deleteSelected}
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400"
+                  className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> 删除
                 </button>
               </div>
             </div>
 
-            {/* macOS Segmented Control */}
-            <div className="inline-flex rounded-xl bg-black/[0.05] p-1 dark:bg-white/[0.07]">
-              {(
-                [
-                  ["roles", `分工与成员 (${selected.roles?.length ?? 0})`],
-                  ["advanced", `规则与分类器${selectedHardRules.length ? ` (${selectedHardRules.length})` : ""}`],
-                  ["preview", "离线测试"],
-                ] as const
-              ).map(([tabId, label]) => (
-                <button
-                  key={tabId}
-                  type="button"
-                  onClick={() => setActiveSection(tabId)}
-                  className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all ${
-                    activeSection === tabId
-                      ? "bg-white text-[#1d1d1f] shadow-sm dark:bg-[#3a3a3c] dark:text-white"
-                      : "text-slate-600 hover:text-[#1d1d1f] dark:text-slate-400 dark:hover:text-white"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            {/* Visual Live Routing Pipeline Strip */}
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#efe5d8] bg-gradient-to-r from-[#fff8f1] via-[#fff5f5] to-[#f4f7ff] px-3.5 py-2.5 text-[11px] font-medium dark:border-white/[0.08] dark:from-[#2b231e] dark:via-[#292123] dark:to-[#222430]">
+              <button type="button" onClick={() => setActiveSection("advanced")} className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-orange-700 shadow-sm ring-1 ring-orange-500/15 transition-transform hover:scale-[1.02] dark:bg-white/10 dark:text-orange-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                优先规则 · {selectedHardRules.length}
+              </button>
+              <ArrowRight className="h-3.5 w-3.5 text-stone-400" />
+              <button type="button" onClick={() => setActiveSection("roles")} className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-indigo-700 shadow-sm ring-1 ring-indigo-500/15 transition-transform hover:scale-[1.02] dark:bg-white/10 dark:text-indigo-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                本地分工 · {selected.roles?.length ?? 0}
+              </button>
+              <ArrowRight className="h-3.5 w-3.5 text-stone-400" />
+              <button type="button" onClick={() => setActiveSection("advanced")} className={`inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 shadow-sm ring-1 transition-transform hover:scale-[1.02] dark:bg-white/10 ${selected.classifier?.enabled ? "text-purple-700 ring-purple-500/20 dark:text-purple-300" : "text-stone-500 ring-black/[0.06] dark:text-stone-400"}`}>
+                <Sparkles className="h-3 w-3" />
+                远程分类 · {selected.classifier?.enabled ? "已开" : "关闭"}
+              </button>
+              <ArrowRight className="h-3.5 w-3.5 text-stone-400" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-emerald-700 shadow-sm ring-1 ring-emerald-500/15 dark:bg-white/10 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {selected.on_no_match === "default" ? `兜底 · ${selected.default_member.id.split("/").pop()}` : "未命中拒绝"}
+              </span>
             </div>
 
-            {configurationCheck && configurationCheck.key === configurationKey && (configurationCheck.error || configurationCheck.warnings.length > 0) && (
-              <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${configurationCheck.error ? "border-rose-500/25 bg-rose-500/10 text-rose-800 dark:text-rose-200" : "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-200"}`}>
-                {configurationCheck.error && <p className="font-medium">{configurationCheck.error}</p>}
-                {configurationCheck.warnings.map((w, i) => <p key={i}>{w}</p>)}
+            {/* macOS Segmented Control + Compact Warnings Pill */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex rounded-xl bg-[#efe9e1]/80 p-1 dark:bg-white/[0.08]">
+                {(
+                  [
+                    ["roles", `分工与成员 (${selected.roles?.length ?? 0})`],
+                    ["advanced", `规则与分类器${selectedHardRules.length ? ` (${selectedHardRules.length})` : ""}`],
+                    ["preview", "离线测试"],
+                  ] as const
+                ).map(([tabId, label]) => (
+                  <button
+                    key={tabId}
+                    type="button"
+                    onClick={() => setActiveSection(tabId)}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all ${
+                      activeSection === tabId
+                        ? "bg-white text-[#1f1b18] shadow-sm dark:bg-[#3e3936] dark:text-white"
+                        : "text-stone-600 hover:text-[#1f1b18] dark:text-stone-400 dark:hover:text-white"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {configurationCheck && configurationCheck.key === configurationKey && !configurationCheck.error && configurationCheck.warnings.length > 0 && (
+                <details className="group relative text-xs">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-3 py-1 font-medium text-amber-800 hover:bg-amber-500/15 dark:text-amber-200">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    {configurationCheck.warnings.length} 条配置提示 ▾
+                  </summary>
+                  <div className="mt-2 space-y-1.5 rounded-xl border border-amber-500/20 bg-[#fffaf0] p-3 text-xs text-amber-900 shadow-sm dark:bg-[#2a241b] dark:text-amber-100">
+                    {configurationCheck.warnings.map((w, i) => <p key={i}>• {formatConfigWarning(w)}</p>)}
+                  </div>
+                </details>
+              )}
+            </div>
+
+            {configurationCheck && configurationCheck.key === configurationKey && configurationCheck.error && (
+              <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200">
+                {configurationCheck.error}
               </div>
             )}
 
@@ -651,15 +702,18 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                       return (
                         <label
                           key={memberKey(value)}
-                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-xs transition-all ${
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-all ${
                             checked
-                              ? "border-[#007aff]/35 bg-[#007aff]/[0.06] dark:border-[#0a84ff]/40 dark:bg-[#0a84ff]/12"
-                              : "border-black/[0.07] hover:bg-black/[0.02] dark:border-white/[0.08] dark:hover:bg-white/[0.04]"
+                              ? "border-[#ff7a45]/40 bg-gradient-to-r from-[#fff5ef] to-[#fff9f5] shadow-[0_2px_8px_rgba(255,122,69,0.08)] dark:border-[#fb923c]/40 dark:from-[#33241d] dark:to-[#2c221d]"
+                              : "border-[#e7dfd5] bg-white/60 hover:bg-white dark:border-white/[0.08] dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
                           }`}
                         >
-                          <input type="checkbox" checked={checked} disabled={!!pendingCandidate} onChange={() => toggleMember(model)} />
+                          <input type="checkbox" className="sr-only" checked={checked} disabled={!!pendingCandidate} onChange={() => toggleMember(model)} />
+                          <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors ${checked ? "bg-gradient-to-br from-[#ff7a45] to-[#f25533] text-white shadow-sm" : "border border-stone-300 bg-white dark:border-stone-600 dark:bg-transparent"}`}>
+                            {checked && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                          </span>
                           <span className="min-w-0 flex-1 truncate font-mono font-medium">{model.id}</span>
-                          <span className="shrink-0 text-[11px] text-slate-400">{model.provider}</span>
+                          <span className="shrink-0 rounded-full bg-black/[0.04] px-2 py-0.5 text-[10px] text-stone-500 dark:bg-white/[0.08] dark:text-stone-400">{model.provider}</span>
                         </label>
                       );
                     })}
