@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+pub(crate) mod hybrid;
 
 use crate::affinity::AffinityStore;
 use crate::config::{
@@ -19,6 +20,24 @@ pub(super) fn select_group_for_protocols(
     group: &RouteGroup,
     protocols: &[Protocol],
 ) -> Result<(RoutePlan, Protocol), RouteError> {
+    if group.strategy == crate::config::RouteGroupStrategy::HybridV1 {
+        let prepared = hybrid::prepare_hybrid(config, affinity, req, group, protocols);
+        // Synchronous selectors never perform IO. Preview exposes a ready gate
+        // as pending instead of calling this deterministic fallback path.
+        let reason = match hybrid::hybrid_gate(config, group, &prepared) {
+            crate::routing::classifier::hybrid::ClassifierGate::Skipped(reason) => reason,
+            crate::routing::classifier::hybrid::ClassifierGate::Ready(_) => {
+                "pending_remote_classifier"
+            }
+        };
+        return hybrid::finish_hybrid(
+            config,
+            group,
+            protocols,
+            &prepared,
+            crate::routing::classifier::hybrid::RemoteOutcome::skipped(reason),
+        );
+    }
     select_group_with_classification(
         config,
         affinity,
@@ -265,6 +284,8 @@ fn condition_matches(
                 !keyword.trim().is_empty() && latest.contains(&keyword.to_lowercase())
             })
         }
+        // This new condition is rejected in legacy rules by config validation.
+        RouteCondition::ActionObject { .. } => false,
         RouteCondition::HasImages => req.required_capabilities.images,
         RouteCondition::InputLength { min, max } => {
             let length = req.difficulty.latest_user_text.chars().count() as u64;
@@ -306,6 +327,10 @@ mod tests {
             })
             .collect();
         let group = RouteGroup {
+            strategy: Default::default(),
+            hard_rules: Vec::new(),
+            roles: Vec::new(),
+            legacy_snapshot: None,
             id: "work".into(),
             name: "Work".into(),
             description: String::new(),

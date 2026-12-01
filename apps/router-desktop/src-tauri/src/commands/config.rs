@@ -355,6 +355,10 @@ mod tests {
             })
             .collect();
         cfg.route_groups.push(RouteGroup {
+            strategy: Default::default(),
+            hard_rules: Vec::new(),
+            roles: Vec::new(),
+            legacy_snapshot: None,
             id: "custom-only".into(),
             name: "Custom only".into(),
             description: String::new(),

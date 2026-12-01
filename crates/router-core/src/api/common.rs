@@ -74,6 +74,29 @@ pub async fn select_runtime_route(
         requested_model
     };
     if let Some(group) = state.config.route_group_for_model(requested_model) {
+        if group.strategy == crate::config::RouteGroupStrategy::HybridV1 {
+            use crate::routing::classifier::hybrid::{
+                classify_hybrid, ClassifierGate, RemoteOutcome,
+            };
+            use crate::routing::selector::groups::hybrid::{
+                finish_hybrid, hybrid_gate, prepare_hybrid,
+            };
+            let prepared = prepare_hybrid(&state.config, &state.affinity, req, group, protocols);
+            let remote = match hybrid_gate(&state.config, group, &prepared) {
+                ClassifierGate::Skipped(reason) => RemoteOutcome::skipped(reason),
+                ClassifierGate::Ready(request) => {
+                    classify_hybrid(
+                        &state.config,
+                        &state.secrets,
+                        &state.upstream,
+                        group,
+                        request,
+                    )
+                    .await
+                }
+            };
+            return finish_hybrid(&state.config, group, protocols, &prepared, remote);
+        }
         let classification = crate::routing::classifier::classify_for_route_group(
             &state.config,
             &state.secrets,
@@ -449,6 +472,7 @@ where
         };
 
         if idx > 0 && plan.reason_code.starts_with("group:") {
+            plan.audit.used_fallback = Some(true);
             if plan.reason_code.split(':').count() == 3 {
                 plan.reason_code.push_str(":fallback");
             }
@@ -594,6 +618,7 @@ pub fn spawn_sse_relay<E: SseMetadataExtractor>(
             TelemetryHub::compute_flagship_baseline_cost(&state.config, protocol, usage);
 
         state.telemetry.record(RequestTelemetry {
+            audit: plan.audit.clone(),
             request_id,
             timestamp_ms: now_unix_ms(),
             protocol,

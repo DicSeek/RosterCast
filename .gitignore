@@ -24,3 +24,4 @@ eval/results/
 
 # Python bytecode
 __pycache__/
+.mcp-trash/

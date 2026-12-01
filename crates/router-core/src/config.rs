@@ -10,8 +10,10 @@ use crate::secrets::{EnvSecretProvider, SecretProvider};
 
 mod route_groups;
 pub use route_groups::{
-    ClassifierFallback, ClassifierMode, MemberResponsibility, RouteClassifierConfig,
-    RouteCondition, RouteDifficulty, RouteGroup, RouteMatchMode, RouteMember, RouteNoMatch,
+    check_hard_rule_overlaps, ClassifierFallback, ClassifierMode, HardRuleOverlap,
+    HardRuleOverlapKind, LegacyRouteGroupSnapshot, MemberResponsibility, RoleActionObjectPattern,
+    RoleBuiltinTemplate, RoleLocalEvidence, RouteClassifierConfig, RouteCondition, RouteDifficulty,
+    RouteGroup, RouteGroupStrategy, RouteMatchMode, RouteMember, RouteNoMatch, RouteRoleConfig,
     RouteRule, MAX_ROUTE_CONDITIONS, MAX_ROUTE_FALLBACKS, MAX_ROUTE_ID_BYTES, MAX_ROUTE_KEYWORDS,
     MAX_ROUTE_KEYWORD_CHARS, MAX_ROUTE_RULES,
 };

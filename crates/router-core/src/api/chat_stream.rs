@@ -105,6 +105,7 @@ pub fn spawn_chat_stream(
         let baseline_flagship_cost_usd =
             TelemetryHub::compute_flagship_baseline_cost(&state.config, upstream_proto, usage);
         state.telemetry.record(RequestTelemetry {
+            audit: plan.audit.clone(),
             request_id,
             timestamp_ms: now_unix_ms(),
             protocol: upstream_proto,

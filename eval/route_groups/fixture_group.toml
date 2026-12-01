@@ -1,0 +1,156 @@
+# Offline evaluation only. These labels are NOT claims about vendor capabilities.
+# Never load this fixture into a user's client or start a gateway with it.
+version = 1
+scope = "Section 1 three-duty example; fixed legacy comparison, not a universal policy"
+
+[[responsibilities]]
+id = "backend-research"
+member = { provider = "offline", id = "gpt" }
+description = "后端工程与研究分析：实现、诊断、比较研究证据；领域词作为写作题材不算工程交付物。"
+
+[[responsibilities]]
+id = "writing-transform"
+member = { provider = "offline", id = "gemini" }
+description = "写作、改写、翻译、文本摘要；包括技术材料的翻译和以数据库为题材的诗。"
+
+[[responsibilities]]
+id = "general-light"
+member = { provider = "offline", id = "deepseek" }
+description = "有肯定证据的常识问答、寒暄、一步小任务；未知、短文本和快点不是轻任务证据。"
+
+[legacy.server]
+responses = true
+messages = true
+chat = true
+
+[legacy.routing]
+default_max_output_tokens = 128
+max_retries = 0
+cross_provider_fallback_destinations = []
+difficulty_policy = "balanced"
+
+[[legacy.providers]]
+name = "offline"
+base_url = "https://route-group-eval.invalid/v1"
+protocol = "responses"
+api_key_env = "UNUSED_ROUTE_GROUP_EVAL_KEY"
+
+[[legacy.models]]
+provider = "offline"
+id = "gpt"
+tier = "flagship"
+context_window = 32000
+max_output_tokens = 4096
+[legacy.models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = true
+upstream_state = true
+
+[[legacy.models]]
+provider = "offline"
+id = "gemini"
+tier = "flagship"
+context_window = 32000
+max_output_tokens = 4096
+[legacy.models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = true
+upstream_state = true
+
+[[legacy.models]]
+provider = "offline"
+id = "deepseek"
+tier = "flash"
+context_window = 32000
+max_output_tokens = 4096
+[legacy.models.capabilities]
+text = true
+function_tools = true
+images = true
+structured_output = true
+upstream_state = true
+
+# Deliberately freeze an imperfect, typical ordered legacy group. Do not tune
+# these eight rules to make its scores pass the new responsibility contract.
+[[legacy.route_groups]]
+id = "legacy"
+name = "Three duties — legacy baseline"
+description = "离线旧组基线：原子串、原顺序；未命中默认不是识别为轻任务。"
+enabled = true
+members = [
+  { provider = "offline", id = "gpt" },
+  { provider = "offline", id = "gemini" },
+  { provider = "offline", id = "deepseek" },
+]
+default_member = { provider = "offline", id = "deepseek" }
+default_fallbacks = []
+allow_member_fallback = false
+on_no_match = "default"
+
+[legacy.route_groups.classifier]
+enabled = false
+model = { provider = "offline", id = "gpt" }
+mode = "after_rules"
+timeout_ms = 3000
+max_input_chars = 2000
+on_error = "reject"
+
+[[legacy.route_groups.rules]]
+id = "structured-tool-error"
+name = "Structured output AND tool error"
+match_mode = "all"
+conditions = [{ type = "structured_output" }, { type = "tool_error" }]
+target = { provider = "offline", id = "gpt" }
+
+[[legacy.route_groups.rules]]
+id = "api-substring"
+name = "API substring (known boundary defect)"
+match_mode = "any"
+conditions = [{ type = "keywords", keywords = ["API", "接口"] }]
+target = { provider = "offline", id = "gpt" }
+
+[[legacy.route_groups.rules]]
+id = "backend-substring"
+name = "Backend vocabulary (includes background and negated words)"
+match_mode = "any"
+conditions = [{ type = "keywords", keywords = ["数据库", "database", "代码", "code", "脚本", "script", "爬虫", "crawler", "后端", "backend", "debug", "deadlock"] }]
+target = { provider = "offline", id = "gpt" }
+
+[[legacy.route_groups.rules]]
+id = "research-substring"
+name = "Research vocabulary"
+match_mode = "any"
+conditions = [{ type = "keywords", keywords = ["研究", "research", "证据", "evidence"] }]
+target = { provider = "offline", id = "gpt" }
+
+[[legacy.route_groups.rules]]
+id = "writing-substring"
+name = "Writing vocabulary"
+match_mode = "any"
+conditions = [{ type = "keywords", keywords = ["写", "write", "rewrite", "润色", "polish", "改写"] }]
+target = { provider = "offline", id = "gemini" }
+
+[[legacy.route_groups.rules]]
+id = "transform-substring"
+name = "Translation and summary vocabulary"
+match_mode = "any"
+conditions = [{ type = "keywords", keywords = ["翻译", "translate", "总结", "summarize", "摘要", "summary"] }]
+target = { provider = "offline", id = "gemini" }
+
+[[legacy.route_groups.rules]]
+id = "images"
+name = "Image signal"
+match_mode = "any"
+conditions = [{ type = "has_images" }]
+target = { provider = "offline", id = "gemini" }
+
+[[legacy.route_groups.rules]]
+id = "fast-substring"
+name = "Quick and greeting vocabulary (not a new-policy hard rule)"
+match_mode = "any"
+conditions = [{ type = "keywords", keywords = ["快", "quick", "hello", "你好"] }]
+target = { provider = "offline", id = "deepseek" }

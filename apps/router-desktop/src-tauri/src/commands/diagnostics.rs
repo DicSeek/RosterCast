@@ -230,6 +230,49 @@ pub(crate) fn check_windows_appx(name_part: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn diagnostic_config_omits_entire_hybrid_draft_and_full_legacy_snapshot() {
+        use router_core::config::{LegacyRouteGroupSnapshot, RouteGroup};
+        let mut cfg = crate::storage::default_starter_config();
+        let member = serde_json::json!({"provider":cfg.models[0].provider,"id":cfg.models[0].id});
+        let other = serde_json::json!({"provider":cfg.models[1].provider,"id":cfg.models[1].id});
+        let marker = "PRIVATE_HYBRID_DIAGNOSTIC_SENTINEL";
+        let mut group: RouteGroup = serde_json::from_value(serde_json::json!({
+            "id":"work","name":marker,"description":marker,"enabled":true,
+            "members":[member,other],"rules":[],"default_member":member,
+            "on_no_match":"default","member_responsibilities":[]
+        }))
+        .unwrap();
+        group.legacy_snapshot = Some(Box::new(LegacyRouteGroupSnapshot::from(&group)));
+        group.strategy = router_core::config::RouteGroupStrategy::HybridV1;
+        group.hard_rules = serde_json::from_value(serde_json::json!([{
+            "id":"private","name":marker,"match_mode":"any",
+            "conditions":[{"type":"keywords","keywords":[marker]}],"target":member
+        }]))
+        .unwrap();
+        group.roles = serde_json::from_value(serde_json::json!([{
+            "id":"role","name":marker,"description":marker,"target":member,
+            "evidence":{"deliverables":[marker],"actions":[marker]},
+            "positive_examples":[marker],"negative_examples":[marker]
+        }]))
+        .unwrap();
+        cfg.route_groups.push(group);
+        assert!(serde_json::to_string(&cfg).unwrap().contains(marker));
+        let diagnostic = diagnostic_config(&cfg);
+        assert_eq!(diagnostic["route_groups"]["count"], cfg.route_groups.len());
+        assert_eq!(diagnostic["route_groups"]["content"], "omitted_for_privacy");
+        assert!(!diagnostic.to_string().contains(marker));
+        for field in [
+            "legacy_snapshot",
+            "original_group",
+            "positive_examples",
+            "negative_examples",
+            "hard_rules",
+        ] {
+            assert!(!diagnostic.to_string().contains(field));
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn detection_does_not_execute_path_programs() {

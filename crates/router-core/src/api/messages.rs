@@ -175,6 +175,7 @@ pub async fn handle_messages(
         Ok(p) => p,
         Err(err) => {
             state.telemetry.record(RequestTelemetry {
+                audit: (*err.audit).clone(),
                 request_id,
                 timestamp_ms: now_unix_ms(),
                 protocol: Protocol::Messages,
@@ -264,6 +265,7 @@ pub async fn handle_messages(
         Ok(res) => res,
         Err((gw_err, cand, attempts)) => {
             state.telemetry.record(RequestTelemetry {
+                audit: plan.audit.clone(),
                 request_id,
                 timestamp_ms: now_unix_ms(),
                 protocol: upstream_proto,
@@ -314,6 +316,7 @@ pub async fn handle_messages(
             upstream_retry_after,
         );
         state.telemetry.record(RequestTelemetry {
+            audit: plan.audit.clone(),
             request_id,
             timestamp_ms: now_unix_ms(),
             protocol: upstream_proto,
@@ -409,6 +412,7 @@ pub async fn handle_messages(
         // 翻译，会变成一条 `end_turn` 的空成功消息。两个上游协议都先校验再翻译。
         if let Err(reason) = validate_upstream_json(&resp_json, upstream_proto) {
             state.telemetry.record(RequestTelemetry {
+                audit: plan.audit.clone(),
                 request_id: request_id.clone(),
                 timestamp_ms: now_unix_ms(),
                 protocol: upstream_proto,
@@ -455,6 +459,7 @@ pub async fn handle_messages(
                 Err(reason) => {
                     // 校验之外的桥接拒绝（例如缺 status 且没有内容块）同样不能成功回传。
                     state.telemetry.record(RequestTelemetry {
+                        audit: plan.audit.clone(),
                         request_id: request_id.clone(),
                         timestamp_ms: now_unix_ms(),
                         protocol: upstream_proto,
@@ -510,6 +515,7 @@ pub async fn handle_messages(
         TelemetryHub::compute_flagship_baseline_cost(&state.config, upstream_proto, usage);
 
     state.telemetry.record(RequestTelemetry {
+        audit: plan.audit.clone(),
         request_id: request_id.clone(),
         timestamp_ms: now_unix_ms(),
         protocol: upstream_proto,

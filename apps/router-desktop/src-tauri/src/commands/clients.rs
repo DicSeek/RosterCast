@@ -898,6 +898,10 @@ mod tests {
             id: model_id.to_string(),
         };
         router_core::config::RouteGroup {
+            strategy: Default::default(),
+            hard_rules: Vec::new(),
+            roles: Vec::new(),
+            legacy_snapshot: None,
             id: id.to_string(),
             name: format!("组 {id}"),
             description: String::new(),

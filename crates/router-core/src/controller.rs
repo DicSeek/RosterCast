@@ -149,6 +149,37 @@ impl GatewayController {
         self.preview_route_with_config(&self.config_snapshot(), input)
     }
 
+    /// Local-only comparison; reads the binding store but never mutates runtime state.
+    pub fn replay_route_groups(
+        &self,
+        config: &Config,
+        legacy: &crate::config::RouteGroup,
+        candidate: &crate::config::RouteGroup,
+        cases: &[PreviewRouteInput],
+    ) -> Vec<crate::routing::drafts::ReplayComparisonItem> {
+        let affinity = self
+            .affinity
+            .read()
+            .expect("affinity lock poisoned")
+            .clone();
+        crate::routing::drafts::replay_route_group_comparison(
+            config, &affinity, legacy, candidate, cases,
+        )
+    }
+
+    pub fn check_route_group_examples(
+        &self,
+        config: &Config,
+        group: &crate::config::RouteGroup,
+    ) -> Vec<crate::routing::drafts::RouteExampleCheck> {
+        let affinity = self
+            .affinity
+            .read()
+            .expect("affinity lock poisoned")
+            .clone();
+        crate::routing::drafts::check_route_group_examples(config, &affinity, group)
+    }
+
     /// Preview a structurally validated draft without writing or activating it.
     pub fn preview_route_with_config(
         &self,
@@ -186,6 +217,7 @@ impl GatewayController {
                     route_group: target.strip_prefix("route/").map(str::to_string),
                     matched_rule: None,
                     classifier_notice: None,
+                    ..Default::default()
                 };
             }
             input.requested_model = target;

@@ -72,6 +72,16 @@ impl ClientConfig for CodexCli {
         set_root(&mut doc, "model", &ep.target_model);
         set_root(&mut doc, "model_provider", PROVIDER_ID);
 
+        // 根级本地目录优先于所有 provider 的 model_catalog_url；旧接入留下它时，
+        // 即使 provider 已切到本网关，桌面版仍会列出旧模型。只移除配置引用，
+        // 不读写目录文件；现有整文件备份会在断开时恢复此键及其原值。
+        if doc.remove("model_catalog_json").is_some() {
+            changes.push(
+                "移除根级 model_catalog_json（改用本网关 provider 模型目录，原设置见备份）"
+                    .to_string(),
+            );
+        }
+
         // 确保 [model_providers] 与 [model_providers.model-router] 为常规表。
         if doc
             .get("model_providers")
@@ -213,6 +223,90 @@ mod tests {
         let (again, changes) = CodexCli::render(Some(&text), &ep, "t**k").unwrap();
         assert_eq!(again, text);
         assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn inherited_global_catalog_does_not_shadow_gateway_provider_catalog() {
+        let original = r#"# Existing catalog belongs to the prior setup.
+model = "previous-model"
+model_catalog_json = "previous-catalog.json"
+
+[model_providers.previous]
+name = "Previous"
+base_url = "http://127.0.0.1:9/v1"
+wire_api = "responses"
+"#;
+        let ep = Endpoints::new("127.0.0.1:8787", "tok");
+        let (text, changes) = CodexCli::render(Some(original), &ep, "t**k").unwrap();
+        let doc = load(&text).unwrap();
+        assert!(
+            doc.get("model_catalog_json").is_none(),
+            "global catalog overrides provider catalog"
+        );
+        assert!(doc.get("model_catalog_url").is_none());
+        assert_eq!(
+            doc["model_providers"][PROVIDER_ID]["model_catalog_url"].as_str(),
+            Some("http://127.0.0.1:8787/v1/models?format=codex")
+        );
+        assert_eq!(
+            doc["model_providers"]["previous"]["name"].as_str(),
+            Some("Previous")
+        );
+        assert!(text.contains("# Existing catalog belongs to the prior setup."));
+        assert!(changes
+            .iter()
+            .any(|change| change.contains("model_catalog_json")));
+        let (again, changes) = CodexCli::render(Some(&text), &ep, "t**k").unwrap();
+        assert_eq!(again, text);
+        assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn inherited_catalog_roundtrip_preserves_original_bytes_and_sidecar() {
+        struct TempRoot(PathBuf);
+        impl Drop for TempRoot {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root = TempRoot(std::env::temp_dir().join(format!(
+                "mr-codex-catalog-roundtrip-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            )));
+        let home = root.0.join("home");
+        let backups = root.0.join("data");
+        let path = CodexCli::config_path(&home);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let original = b"\xef\xbb\xbf# retain BOM and CRLF\r\nmodel = \"previous-model\"\r\nmodel_catalog_json = \"previous-catalog.json\"\r\n";
+        std::fs::write(&path, original).unwrap();
+        let sidecar = path.parent().unwrap().join("previous-catalog.json");
+        let sidecar_bytes = b"{\"models\": []}\n";
+        std::fs::write(&sidecar, sidecar_bytes).unwrap();
+        let ep = Endpoints::new("127.0.0.1:8787", "tok");
+        let client = crate::client_import::ImportClient::parse("codex-desktop").unwrap();
+        crate::client_import::apply(client, &home, &backups, &ep).unwrap();
+        let connected = load(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(connected.get("model_catalog_json").is_none());
+        let second = crate::client_import::apply(client, &home, &backups, &ep).unwrap();
+        assert!(
+            !second.backup_created,
+            "reconnect must retain the original catalog setting in backup"
+        );
+        assert_eq!(std::fs::read(&sidecar).unwrap(), sidecar_bytes);
+        crate::client_import::rollback(client, &home, &backups, &ep).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(std::fs::read(&sidecar).unwrap(), sidecar_bytes);
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            2
+        );
+        assert!(!crate::client_import::has_backup(&backups, client));
+        let backup_dir = backups.join(client.id());
+        assert_eq!(std::fs::read_dir(backup_dir).unwrap().count(), 0);
     }
 
     #[test]

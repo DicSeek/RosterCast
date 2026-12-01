@@ -635,6 +635,10 @@ fn empty_explicit_basic_slots_persist_and_leave_custom_routes_available() {
         id: "flash-no-img".into(),
     };
     cfg.route_groups.push(RouteGroup {
+        strategy: Default::default(),
+        hard_rules: Vec::new(),
+        roles: Vec::new(),
+        legacy_snapshot: None,
         id: "custom".into(),
         name: "Custom".into(),
         description: String::new(),

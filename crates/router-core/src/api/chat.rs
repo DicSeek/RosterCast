@@ -380,6 +380,7 @@ pub async fn handle_chat_completions(
                     render_response_format(obj, Protocol::Messages)?;
                 }
                 state.telemetry.record(RequestTelemetry {
+                    audit: (*err.audit).clone(),
                     request_id,
                     timestamp_ms: now_unix_ms(),
                     protocol: proto,
@@ -446,6 +447,7 @@ pub async fn handle_chat_completions(
         Ok(res) => res,
         Err((gw_err, cand, attempts)) => {
             state.telemetry.record(RequestTelemetry {
+                audit: plan.audit.clone(),
                 request_id,
                 timestamp_ms: now_unix_ms(),
                 protocol: upstream_proto,
@@ -499,6 +501,7 @@ pub async fn handle_chat_completions(
             upstream_retry_after,
         );
         state.telemetry.record(RequestTelemetry {
+            audit: plan.audit.clone(),
             request_id,
             timestamp_ms: now_unix_ms(),
             protocol: upstream_proto,
@@ -563,6 +566,7 @@ pub async fn handle_chat_completions(
 
     let invalid_upstream_reply = |reason: String| {
         state.telemetry.record(RequestTelemetry {
+            audit: plan.audit.clone(),
             request_id: request_id.clone(),
             timestamp_ms: now_unix_ms(),
             protocol: upstream_proto,
@@ -626,6 +630,7 @@ pub async fn handle_chat_completions(
         TelemetryHub::compute_flagship_baseline_cost(&state.config, upstream_proto, usage_stats);
 
     state.telemetry.record(RequestTelemetry {
+        audit: plan.audit.clone(),
         request_id: request_id.clone(),
         timestamp_ms: now_unix_ms(),
         protocol: upstream_proto,

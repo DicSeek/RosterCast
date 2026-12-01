@@ -255,6 +255,10 @@ upstream_state = true
     );
     let mut config = Config::from_toml_str(&text).unwrap();
     config.route_groups.push(RouteGroup {
+        strategy: Default::default(),
+        hard_rules: Vec::new(),
+        roles: Vec::new(),
+        legacy_snapshot: None,
         id: "work".into(),
         name: "Work group".into(),
         description: "Offline integration fixture".into(),
@@ -295,6 +299,10 @@ upstream_state = true
         classifier: None,
     });
     config.route_groups.push(RouteGroup {
+        strategy: Default::default(),
+        hard_rules: Vec::new(),
+        roles: Vec::new(),
+        legacy_snapshot: None,
         id: "paused".into(),
         name: "Paused group".into(),
         description: String::new(),

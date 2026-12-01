@@ -16,6 +16,10 @@ import type {
   GatewayStatus,
   GeneratedLocalToken,
   MetricsSummary,
+  MigrationDraftOutcome,
+  ReplayComparisonItem,
+  RouteExampleCheck,
+  RouteGroup,
   ModelAvailabilityResult,
   MockDemoStatus,
   PreviewRouteInput,
@@ -59,6 +63,21 @@ export const api = {
     }),
   generateRouteGroupDraft: (request: AiRouteDraftRequest) =>
     invoke<AiRouteDraftResponse>("generate_route_group_draft", { request }),
+  // Local control-plane commands: inert return values, never persist or reload.
+  buildHybridMigrationDraft: (legacyGroup: RouteGroup, candidateConfig?: Config) =>
+    invoke<MigrationDraftOutcome>("build_hybrid_migration_draft", {
+      legacyGroup, ...(candidateConfig ? { candidateConfig } : {}),
+    }),
+  replayRouteGroupComparison: (legacyGroup: RouteGroup, candidateGroup: RouteGroup, cases: PreviewRouteInput[], candidateConfig?: Config) =>
+    invoke<ReplayComparisonItem[]>("replay_route_group_comparison", {
+      legacyGroup, candidateGroup, cases, ...(candidateConfig ? { candidateConfig } : {}),
+    }),
+  rollbackRouteGroupToLegacy: (group: RouteGroup) =>
+    invoke<RouteGroup>("rollback_route_group_to_legacy", { group }),
+  checkRouteGroupExamples: (group: RouteGroup, candidateConfig?: Config) =>
+    invoke<RouteExampleCheck[]>("check_route_group_examples", {
+      group, ...(candidateConfig ? { candidateConfig } : {}),
+    }),
   listSecretStatuses: () =>
     invoke<SecretStatusItem[]>("list_secret_statuses"),
   generateLocalToken: (keyName?: string) =>

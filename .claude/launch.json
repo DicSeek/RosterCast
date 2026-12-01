@@ -8,12 +8,6 @@
       "port": 1420
     },
     {
-      "name": "router-codex-release-smoke",
-      "runtimeExecutable": "powershell.exe",
-      "runtimeArgs": ["-NoProfile", "-File", "target/codex-release-smoke.ps1"],
-      "port": 18977
-    },
-    {
       "name": "router-basic-routing-preview",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "apps/router-desktop", "run", "dev", "--", "--host", "127.0.0.1", "--port", "1421", "--strictPort"],

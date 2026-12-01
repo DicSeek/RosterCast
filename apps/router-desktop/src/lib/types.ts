@@ -106,6 +106,7 @@ export interface RouteMember {
 
 export type RouteCondition =
   | { type: "keywords"; keywords: string[] }
+  | { type: "action_object"; pattern: RoleActionObjectPattern }
   | { type: "has_images" }
   | { type: "input_length"; min: number | null; max: number | null }
   | { type: "tool_error" }
@@ -151,6 +152,49 @@ export interface RouteClassifierConfig {
   include_member_responsibilities: boolean;
 }
 
+export type RouteGroupStrategy = "legacy" | "hybrid_v1";
+export type RoleBuiltinTemplate = "engineering_analysis" | "writing_translation" | "general_light";
+
+export interface RoleActionObjectPattern {
+  actions: string[];
+  objects: string[];
+  max_gap_chars: number;
+  allow_object_before_action: boolean;
+}
+
+/** Empty evidence is valid: custom prose/examples alone are not executable signals. */
+export interface RoleLocalEvidence {
+  deliverables?: string[];
+  actions?: string[];
+  action_object_patterns?: RoleActionObjectPattern[];
+  independent_signals?: string[];
+  exclusions?: string[];
+  builtin_template?: RoleBuiltinTemplate | null;
+  light_task_mode: boolean;
+}
+
+export interface RouteRoleConfig {
+  id: string;
+  name: string;
+  description?: string | null;
+  target: RouteMember;
+  fallback_members?: RouteMember[];
+  evidence: RoleLocalEvidence;
+  positive_examples?: string[];
+  negative_examples?: string[];
+}
+
+export interface LegacyRouteGroupSnapshot {
+  original_group?: RouteGroup | null;
+  rules: RouteRule[];
+  default_member: RouteMember;
+  default_fallbacks?: RouteMember[];
+  allow_member_fallback: boolean;
+  on_no_match: "default" | "reject";
+  member_responsibilities?: MemberResponsibility[];
+  classifier?: RouteClassifierConfig | null;
+}
+
 export interface RouteGroup {
   id: string;
   name: string;
@@ -158,6 +202,11 @@ export interface RouteGroup {
   enabled: boolean;
   members: RouteMember[];
   rules: RouteRule[];
+  /** Omitted by Rust for legacy groups; never infer hybrid from other fields. */
+  strategy?: RouteGroupStrategy;
+  hard_rules?: RouteRule[];
+  roles?: RouteRoleConfig[];
+  legacy_snapshot?: LegacyRouteGroupSnapshot | null;
   default_member: RouteMember;
   default_fallbacks?: RouteMember[];
   allow_member_fallback?: boolean;
@@ -230,18 +279,59 @@ export interface GeneratedLocalToken extends SecretStatusItem {}
 export type PreviewInbound = "responses" | "messages" | "chat";
 
 export interface PreviewRouteInput {
-  inbound?: PreviewInbound;
-  protocol?: Protocol;
+  inbound?: PreviewInbound | null;
+  protocol?: Protocol | null;
   requested_model: string;
   user_text: string;
   prior_user_texts: string[];
   simulate_tool_error: boolean;
   require_images: boolean;
   require_structured_output: boolean;
-  estimated_input_tokens?: number;
+  estimated_input_tokens?: number | null;
 }
 
-export interface PreviewRouteResult {
+/** Rust RoutingAudit is serde(flatten), not a nested `audit` object. */
+export interface RoutingAudit {
+  decision_layer?: string | null;
+  matched_role?: string | null;
+  decision_reason?: string | null;
+  classifier_invoked?: boolean | null;
+  used_fallback?: boolean | null;
+  routing_duration_us?: number | null;
+}
+
+export interface MigrationDraftOutcome {
+  candidate_group: RouteGroup | null;
+  diff_notices: string[];
+  warnings: string[];
+  error: string | null;
+}
+
+export type ReplayChange = "outcome" | "selected_member" | "matched_rule" | "decision_layer" | "remote_classifier" | "decision_reason";
+export interface ReplayComparisonItem {
+  case_index: number;
+  legacy: PreviewRouteResult;
+  candidate: PreviewRouteResult;
+  changed: boolean;
+  changes: ReplayChange[];
+}
+
+export interface RouteExampleCheck {
+  role_id: string;
+  expectation: "positive" | "negative";
+  example_index: number;
+  expected_member: RouteMember;
+  /** null = unresolved/blocked, not a pass. */
+  passed: boolean | null;
+  preview: PreviewRouteResult;
+}
+
+export interface PreviewRouteResult extends RoutingAudit {
+  pending_remote_classifier?: boolean | null;
+  local_undecided_reason?: string | null;
+  classifier_skip_reason?: string | null;
+  evidence_summary?: string[] | null;
+  shadowed_rules?: string[] | null;
   classifier_notice?: string | null;
   ok: boolean;
   resolved_alias: ModelAlias | null;
@@ -260,7 +350,7 @@ export interface UsageStats {
   output_tokens: number | null;
 }
 
-export interface RequestTelemetry {
+export interface RequestTelemetry extends RoutingAudit {
   request_id: string;
   timestamp_ms: number;
   protocol: Protocol;

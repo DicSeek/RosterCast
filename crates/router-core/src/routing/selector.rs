@@ -219,6 +219,7 @@ pub fn preview_route_decision(
             route_group: None,
             matched_rule: None,
             classifier_notice,
+            ..Default::default()
         };
     };
 
@@ -268,6 +269,19 @@ pub fn preview_route_decision(
         },
     };
 
+    if let Some(group) = group.filter(|g| g.strategy == crate::config::RouteGroupStrategy::HybridV1)
+    {
+        let protocols: &[_] = match inbound {
+            PreviewInbound::Responses => &[Protocol::Responses],
+            PreviewInbound::Chat if req.required_capabilities.structured_output => {
+                &[Protocol::Responses]
+            }
+            PreviewInbound::Chat => &[Protocol::Responses, Protocol::Messages],
+            PreviewInbound::Messages => &[Protocol::Messages, Protocol::Responses],
+        };
+        let prepared = groups::hybrid::prepare_hybrid(config, affinity, &req, group, protocols);
+        return groups::hybrid::preview_hybrid(config, group, protocols, &prepared);
+    }
     let route = match inbound {
         PreviewInbound::Chat => {
             select_chat_route_for_model(config, affinity, &req, mode_override, requested)
@@ -307,6 +321,7 @@ pub fn preview_route_decision(
                 route_group,
                 matched_rule,
                 classifier_notice,
+                ..Default::default()
             }
         }
         Err(err) => {
@@ -329,6 +344,7 @@ pub fn preview_route_decision(
                 route_group: err.route_group.or(route_group),
                 matched_rule: err.matched_rule,
                 classifier_notice,
+                ..Default::default()
             }
         }
     }
@@ -461,6 +477,7 @@ pub(crate) fn build_pinned_plan(
         .ok_or_else(|| tracker.into_error(pinned.tier, req.alias, req))?;
 
     Ok(RoutePlan {
+        audit: Default::default(),
         primary: candidate,
         fallbacks: Vec::new(), // Never fail over pinned state to a different model.
         target_tier: pinned.tier,
@@ -613,6 +630,7 @@ fn finalize_plan(
 
     (
         RoutePlan {
+            audit: Default::default(),
             primary,
             fallbacks,
             target_tier,
@@ -772,6 +790,10 @@ mod preview_tests {
             id: other.id.clone(),
         };
         config.route_groups = vec![RouteGroup {
+            strategy: Default::default(),
+            hard_rules: Vec::new(),
+            roles: Vec::new(),
+            legacy_snapshot: None,
             id: "preview".into(),
             name: "Preview".into(),
             description: String::new(),

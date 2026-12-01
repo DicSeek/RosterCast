@@ -376,6 +376,10 @@ pub fn run() {
             commands::set_runtime_mode_override,
             commands::set_runtime_auto_route_target,
             commands::preview_route_decision,
+            commands::build_hybrid_migration_draft,
+            commands::replay_route_group_comparison,
+            commands::rollback_route_group_to_legacy,
+            commands::check_route_group_examples,
             commands::get_recent_requests,
             commands::get_metrics_summary,
             commands::clear_recent_requests,
@@ -424,6 +428,7 @@ mod tests {
 
     fn sample_item(id: &str) -> RequestTelemetry {
         RequestTelemetry {
+            audit: Default::default(),
             request_id: id.to_string(),
             timestamp_ms: 1000,
             protocol: Protocol::Responses,

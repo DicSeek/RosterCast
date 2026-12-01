@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "tests/hybrid.rs"]
+mod hybrid_tests;
 use crate::mock_server::{build_mock_config, build_mock_secrets, MockServerManager};
 use router_core::config::{
     RouteCondition, RouteDifficulty, RouteMatchMode, RouteNoMatch, RouteRule,
@@ -21,6 +24,10 @@ fn request(config: &Config, model: usize) -> AiRouteDraftRequest {
             id: config.models[model].id.clone(),
         },
         current_group: RouteGroup {
+            strategy: Default::default(),
+            hard_rules: Vec::new(),
+            roles: Vec::new(),
+            legacy_snapshot: None,
             id: "work".into(),
             name: "Work".into(),
             description: "旧描述".into(),

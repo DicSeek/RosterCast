@@ -1,4 +1,6 @@
 //! All upstreams bind loopback ephemeral ports; no environment/keyring/client files.
+#[path = "runtime_classifier/hybrid_runtime.rs"]
+mod hybrid_runtime;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -273,6 +275,10 @@ upstream_state = true
     judge.id = "judge".into();
     cfg.models.push(judge);
     cfg.route_groups.push(RouteGroup {
+        strategy: Default::default(),
+        hard_rules: Vec::new(),
+        roles: Vec::new(),
+        legacy_snapshot: None,
         id: "work".into(),
         name: "Work".into(),
         description: "GROUP_DESCRIPTION_NOT_SENT".into(),

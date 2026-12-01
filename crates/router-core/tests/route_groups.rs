@@ -1,9 +1,13 @@
 use std::time::Duration;
 
+#[path = "route_groups/drafts.rs"]
+mod drafts;
+
 use router_core::affinity::{AffinityKey, AffinityStore, AffinityTarget};
 use router_core::config::{
-    Config, ModelAlias, Protocol, RouteCondition, RouteDifficulty, RouteGroup, RouteMatchMode,
-    RouteMember, RouteNoMatch, RouteRule, Tier, UnrecognizedModelPolicy, MAX_ROUTE_CONDITIONS,
+    Config, LegacyRouteGroupSnapshot, ModelAlias, Protocol, RoleLocalEvidence, RouteCondition,
+    RouteDifficulty, RouteGroup, RouteGroupStrategy, RouteMatchMode, RouteMember, RouteNoMatch,
+    RouteRoleConfig, RouteRule, Tier, UnrecognizedModelPolicy, MAX_ROUTE_CONDITIONS,
     MAX_ROUTE_ID_BYTES, MAX_ROUTE_KEYWORDS, MAX_ROUTE_KEYWORD_CHARS, MAX_ROUTE_RULES,
 };
 use router_core::routing::selector::{
@@ -114,6 +118,10 @@ upstream_state = true
     )
     .unwrap();
     config.route_groups.push(RouteGroup {
+        strategy: Default::default(),
+        hard_rules: Vec::new(),
+        roles: Vec::new(),
+        legacy_snapshot: None,
         id: "work".into(),
         name: "Work".into(),
         description: "  用户原话\nKeep as written.  ".into(),
@@ -264,6 +272,7 @@ fn all_five_condition_types_and_any_all_are_deterministic() {
         let mut single = request("unrelated content well beyond length bounds");
         match condition {
             RouteCondition::Keywords { .. } => single.difficulty.latest_user_text = "école".into(),
+            RouteCondition::ActionObject { .. } => unreachable!("hybrid-only condition"),
             RouteCondition::HasImages => single.required_capabilities.images = true,
             RouteCondition::InputLength { .. } => {
                 single.difficulty.latest_user_text = "中文".into()
@@ -1019,6 +1028,79 @@ fn ordered_preflight_fallback_covers_images_context_budget_and_preview_rule_iden
             assert_eq!(preview.reason_code, "group:work:fallback:fallback");
         }
     }
+}
+
+#[test]
+fn hybrid_schema_defaults_to_legacy_and_validates_role_boundaries() {
+    let cfg = config();
+    let value = serde_json::to_value(&cfg.route_groups[0]).unwrap();
+    assert!(value.get("strategy").is_none());
+    assert!(value.get("hard_rules").is_none());
+    let parsed: RouteGroup = serde_json::from_value(value).unwrap();
+    assert_eq!(parsed.strategy, RouteGroupStrategy::Legacy);
+    assert!(parsed.hard_rules.is_empty());
+    assert!(parsed.roles.is_empty());
+
+    let mut hybrid = cfg.clone();
+    hybrid.route_groups[0].strategy = RouteGroupStrategy::HybridV1;
+    let snapshot = LegacyRouteGroupSnapshot::from(&hybrid.route_groups[0]);
+    hybrid.route_groups[0].legacy_snapshot = Some(Box::new(snapshot));
+    hybrid.route_groups[0].roles = vec![RouteRoleConfig {
+        id: "writer".into(),
+        name: "Writing".into(),
+        description: Some("custom role with no local evidence".into()),
+        target: member("large"),
+        fallback_members: vec![],
+        evidence: RoleLocalEvidence::default(),
+        positive_examples: vec!["write something".into()],
+        negative_examples: vec![],
+    }];
+    hybrid.validate_structure().unwrap();
+    let toml = hybrid.to_toml_string().unwrap();
+    assert!(toml.contains("strategy = \"hybrid_v1\""));
+    let (roundtrip, ignored) = Config::parse(&toml).unwrap();
+    assert!(ignored.is_empty(), "unexpected ignored fields: {ignored:?}");
+    assert_eq!(roundtrip, hybrid);
+    roundtrip.validate_structure().unwrap();
+
+    let mut duplicate_role = hybrid.clone();
+    let first_role = duplicate_role.route_groups[0].roles[0].clone();
+    duplicate_role.route_groups[0].roles.push(first_role);
+    assert!(duplicate_role.validate_structure().is_err());
+
+    let mut dangling_role = hybrid.clone();
+    dangling_role.route_groups[0].roles[0].target = member("missing");
+    assert!(dangling_role.validate_structure().is_err());
+
+    let mut duplicate_fallback = hybrid.clone();
+    duplicate_fallback.route_groups[0].roles[0].fallback_members =
+        vec![member("third"), member("third")];
+    assert!(duplicate_fallback.validate_structure().is_err());
+
+    let mut duplicate_hard_rule = hybrid.clone();
+    duplicate_hard_rule.route_groups[0].hard_rules = vec![
+        rule("hard", vec![keywords(&["API"])], "large"),
+        rule("hard", vec![keywords(&["database"])], "third"),
+    ];
+    assert!(duplicate_hard_rule.validate_structure().is_err());
+
+    let mut dangling_hard_rule = hybrid;
+    dangling_hard_rule.route_groups[0].hard_rules =
+        vec![rule("hard", vec![keywords(&["API"])], "missing")];
+    assert!(dangling_hard_rule.validate_structure().is_err());
+}
+
+#[test]
+fn hard_rule_overlap_check_reports_shadowing_without_changing_legacy_rules() {
+    let first = rule("first", vec![keywords(&["API"])], "large");
+    let later = rule("later", vec![keywords(&["API"])], "third");
+    let overlaps = router_core::config::check_hard_rule_overlaps(&[first, later]);
+    assert_eq!(overlaps.len(), 1);
+    assert_eq!(
+        overlaps[0].kind,
+        router_core::config::HardRuleOverlapKind::Shadowed
+    );
+    assert!(overlaps[0].different_targets);
 }
 
 #[test]

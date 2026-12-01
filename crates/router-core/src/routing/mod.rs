@@ -1,5 +1,7 @@
 pub mod classifier;
 pub mod difficulty;
+pub mod drafts;
+pub mod hybrid;
 pub mod selector;
 
 use std::fmt;
@@ -44,7 +46,7 @@ pub struct PreviewRouteInput {
     pub estimated_input_tokens: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PreviewRouteResult {
     pub ok: bool,
     pub resolved_alias: Option<ModelAlias>,
@@ -56,6 +58,28 @@ pub struct PreviewRouteResult {
     pub error_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classifier_notice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_layer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classifier_invoked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_fallback: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_duration_us: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_remote_classifier: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_undecided_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classifier_skip_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_summary: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadowed_rules: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,7 +134,41 @@ pub struct RouteRequest {
     pub difficulty: DifficultyInput,
 }
 
-#[derive(Debug, Clone)]
+/// Sanitized routing metadata. Values are finite labels or validated IDs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutingAudit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_layer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classifier_invoked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_fallback: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_duration_us: Option<u64>,
+}
+
+macro_rules! audit_access {
+    ($ty:ty) => {
+        impl std::ops::Deref for $ty {
+            type Target = crate::routing::RoutingAudit;
+            fn deref(&self) -> &Self::Target {
+                &self.audit
+            }
+        }
+        impl std::ops::DerefMut for $ty {
+            fn deref_mut(&mut self) -> &mut Self::Target {
+                &mut self.audit
+            }
+        }
+    };
+}
+pub(crate) use audit_access;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedCandidate {
     pub provider: String,
     pub model_id: String,
@@ -120,8 +178,10 @@ pub struct ResolvedCandidate {
     pub output_price_per_million_usd: Option<f64>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoutePlan {
+    #[serde(flatten)]
+    pub audit: RoutingAudit,
     pub primary: ResolvedCandidate,
     pub fallbacks: Vec<ResolvedCandidate>,
     pub target_tier: Tier,
@@ -133,7 +193,9 @@ pub struct RoutePlan {
     pub effective_max_output_tokens: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+audit_access!(RoutePlan);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RouteErrorKind {
     UnsupportedCapability,
     ContextLimit,
@@ -164,8 +226,10 @@ impl RouteErrorKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouteError {
+    #[serde(flatten)]
+    pub audit: Box<RoutingAudit>,
     pub kind: RouteErrorKind,
     pub message: String,
     /// Sanitized route-group identifiers for rejection telemetry and preview.
@@ -175,9 +239,12 @@ pub struct RouteError {
     pub selected_member: Option<Box<crate::config::RouteMember>>,
 }
 
+audit_access!(RouteError);
+
 impl RouteError {
     pub fn new(kind: RouteErrorKind, message: impl Into<String>) -> Self {
         Self {
+            audit: Box::default(),
             kind,
             message: message.into(),
             route_group: None,

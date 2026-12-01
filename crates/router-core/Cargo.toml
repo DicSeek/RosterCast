@@ -21,3 +21,8 @@ url = "2"
 sha2 = "0.10"
 serde_ignored = "0.1"
 tower = { version = "0.5", features = ["util"] }
+
+# Run the offline harness's integrity/safety tests in the normal acceptance suite.
+[[example]]
+name = "route_group_eval"
+test = true

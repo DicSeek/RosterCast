@@ -74,6 +74,8 @@ pub fn compute_cost_usd(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestTelemetry {
+    #[serde(flatten)]
+    pub audit: crate::routing::RoutingAudit,
     pub request_id: String,
     pub timestamp_ms: u64,
     pub protocol: Protocol,
@@ -99,6 +101,8 @@ pub struct RequestTelemetry {
     pub cost_status: CostStatus,
 }
 
+crate::routing::audit_access!(RequestTelemetry);
+
 impl RequestTelemetry {
     pub fn emit(&self) {
         let target_tier = self
@@ -119,6 +123,12 @@ impl RequestTelemetry {
                 provider = %provider,
                 route_group = self.route_group.as_deref(),
                 matched_rule = self.matched_rule.as_deref(),
+                decision_layer = self.audit.decision_layer.as_deref(),
+                matched_role = self.audit.matched_role.as_deref(),
+                decision_reason = self.audit.decision_reason.as_deref(),
+                classifier_invoked = self.audit.classifier_invoked,
+                used_fallback = self.audit.used_fallback,
+                routing_duration_us = self.audit.routing_duration_us,
                 reason_code = %self.reason_code,
                 attempts = self.attempts,
                 ttft_ms = self.ttft_ms,
@@ -142,6 +152,12 @@ impl RequestTelemetry {
                 provider = %provider,
                 route_group = self.route_group.as_deref(),
                 matched_rule = self.matched_rule.as_deref(),
+                decision_layer = self.audit.decision_layer.as_deref(),
+                matched_role = self.audit.matched_role.as_deref(),
+                decision_reason = self.audit.decision_reason.as_deref(),
+                classifier_invoked = self.audit.classifier_invoked,
+                used_fallback = self.audit.used_fallback,
+                routing_duration_us = self.audit.routing_duration_us,
                 reason_code = %self.reason_code,
                 attempts = self.attempts,
                 ttft_ms = self.ttft_ms,
@@ -389,6 +405,7 @@ mod tests {
         let hub = TelemetryHub::new(2);
         for i in 0..3 {
             hub.record(RequestTelemetry {
+                audit: Default::default(),
                 request_id: format!("r-{i}"),
                 timestamp_ms: 1000 + i as u64,
                 protocol: Protocol::Responses,

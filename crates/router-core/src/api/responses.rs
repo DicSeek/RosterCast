@@ -152,6 +152,7 @@ pub async fn handle_responses(
             Ok((plan, _)) => plan,
             Err(err) => {
                 state.telemetry.record(RequestTelemetry {
+                    audit: (*err.audit).clone(),
                     request_id,
                     timestamp_ms: now_unix_ms(),
                     protocol: Protocol::Responses,
@@ -212,6 +213,7 @@ pub async fn handle_responses(
         Ok(res) => res,
         Err((gw_err, cand, attempts)) => {
             state.telemetry.record(RequestTelemetry {
+                audit: plan.audit.clone(),
                 request_id,
                 timestamp_ms: now_unix_ms(),
                 protocol: Protocol::Responses,
@@ -262,6 +264,7 @@ pub async fn handle_responses(
             upstream_retry_after,
         );
         state.telemetry.record(RequestTelemetry {
+            audit: plan.audit.clone(),
             request_id,
             timestamp_ms: now_unix_ms(),
             protocol: Protocol::Responses,
@@ -338,6 +341,7 @@ pub async fn handle_responses(
         // 客户端把它当成空成功回复，所以先按协议校验再落遥测。
         if let Err(reason) = validate_upstream_json(&resp_json, Protocol::Responses) {
             state.telemetry.record(RequestTelemetry {
+                audit: plan.audit.clone(),
                 request_id: request_id.clone(),
                 timestamp_ms: now_unix_ms(),
                 protocol: Protocol::Responses,
@@ -385,6 +389,7 @@ pub async fn handle_responses(
         TelemetryHub::compute_flagship_baseline_cost(&state.config, Protocol::Responses, usage);
 
     state.telemetry.record(RequestTelemetry {
+        audit: plan.audit.clone(),
         request_id: request_id.clone(),
         timestamp_ms: now_unix_ms(),
         protocol: Protocol::Responses,

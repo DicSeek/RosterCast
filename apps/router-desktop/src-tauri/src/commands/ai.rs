@@ -16,6 +16,8 @@ use tauri::State;
 
 use super::DesktopState;
 
+mod hybrid;
+
 const MAX_DESCRIPTION_CHARS: usize = 8_000;
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const GENERATION_TIMEOUT: Duration = Duration::from_secs(300);
@@ -88,7 +90,13 @@ pub(crate) async fn generate_route_group_draft_with_config(
     // Explicit allowlist: no URLs, keys, prices, other models, previews, real
     // conversations, system prompts or previous response IDs can enter this body.
     let prompt = build_prompt(config, &request);
-    let instruction = "你是路由规则编排助手。只返回一个符合所给结构的 JSON 对象，不返回 Markdown、代码围栏或额外字段。成员只能使用用户给定的 provider/id。规则数组的顺序就是优先级（从高到低）。职责仅为说明，不是运行时语义分类。不能表达的意图请用明确关键词近似，不得编造条件类型。";
+    let instruction = if request.current_group.strategy
+        == router_core::config::RouteGroupStrategy::HybridV1
+    {
+        hybrid::INSTRUCTION
+    } else {
+        "你是路由规则编排助手。只返回一个符合所给结构的 JSON 对象，不返回 Markdown、代码围栏或额外字段。成员只能使用用户给定的 provider/id。规则数组的顺序就是优先级（从高到低）。职责仅为说明，不是运行时语义分类。不能表达的意图请用明确关键词近似，不得编造条件类型。"
+    };
     // Respect the configured model budget, including reasoning tokens.
     let tokens = model.max_output_tokens;
     let (endpoint, body) = match provider.protocol {
@@ -160,11 +168,19 @@ pub(crate) async fn generate_route_group_draft_with_config(
     let envelope: Value =
         serde_json::from_slice(&bytes).map_err(|_| "编排助手上游响应不是有效 JSON".to_string())?;
     let text = extract_output_text(&envelope, provider.protocol)?;
-    let content = parse_draft_content(&text)?;
-    finalize_draft(config, &request, content)
+    if request.current_group.strategy == router_core::config::RouteGroupStrategy::HybridV1 {
+        hybrid::finalize(config, &request, parse_json_content(&text)?)
+    } else {
+        let content = parse_draft_content(&text)?;
+        finalize_draft(config, &request, content)
+    }
 }
 
 fn parse_draft_content(text: &str) -> Result<DraftContent, String> {
+    parse_json_content(text)
+}
+
+fn parse_json_content<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
     let trimmed = text.trim();
     // Only an entire, single outer Markdown block is tolerated. Do not search
     // for JSON inside prose, strip nested fences, or guess at broken JSON.
@@ -240,6 +256,9 @@ fn validate_request(config: &Config, request: &AiRouteDraftRequest) -> Result<()
             && !seen.contains(&request.current_group.default_member))
     {
         return Err("当前规则/默认成员引用了未选中的模型，请先在表单中修正".into());
+    }
+    if request.current_group.strategy == router_core::config::RouteGroupStrategy::HybridV1 {
+        hybrid::validate_request_structure(config, request)?;
     }
     Ok(())
 }
@@ -342,7 +361,7 @@ fn finalize_draft(
     candidate.route_groups = vec![shape];
     candidate
         .validate_structure()
-        .map_err(|error| format!("AI 草案未通过规则校验：{error}"))?;
+        .map_err(|_| "AI 草案未通过规则校验（字段、条件或成员不合法；不回显正文）".to_string())?;
 
     let selected: HashSet<_> = request.members.iter().collect();
     let mut warnings = Vec::new();
@@ -414,9 +433,9 @@ fn finalize_draft(
     }
     candidate.route_groups = vec![group.clone()];
     warnings.extend(
-        candidate
-            .validate_structure()
-            .map_err(|e| format!("AI 草案未通过规则校验：{e}"))?,
+        candidate.validate_structure().map_err(|_| {
+            "AI 草案未通过规则校验（字段、条件或成员不合法；不回显正文）".to_string()
+        })?,
     );
     Ok(AiRouteDraftResponse { group, warnings })
 }
@@ -449,6 +468,9 @@ fn build_prompt(config: &Config, request: &AiRouteDraftRequest) -> String {
         })
         .collect();
     let group = &request.current_group;
+    if group.strategy == router_core::config::RouteGroupStrategy::HybridV1 {
+        return hybrid::prompt(request, &members);
+    }
     let input = json!({
         "description":request.description,"members":members,
         "current_rules":{"rules":group.rules,"default_member":initial_default(request),"default_fallbacks":group.default_fallbacks,"on_no_match":group.on_no_match}

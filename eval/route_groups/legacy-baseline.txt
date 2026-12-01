@@ -1,0 +1,137 @@
+Route Group Offline Evaluation: strategy=legacy; fixture_version=1
+Network disabled: no client, gateway, classifier or business upstream is started.
+Legacy mismatches are measured, NOT a success gate. hybrid_v1 NOT implemented.
+CASE C-B01 MISMATCH category=boundary expected=One("deepseek") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-B02 MATCH category=boundary expected=One("deepseek") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=true
+CASE C-B03 MISMATCH category=boundary expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-B04 MISMATCH category=boundary expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=true
+CASE C-B05 MISMATCH category=boundary expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-B06 MISMATCH category=boundary expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-B07 MATCH category=boundary expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-B08 MATCH category=boundary expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-W01 MATCH category=writing_background expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("writing-substring") error=None remote_estimate=false
+CASE C-W02 MATCH category=writing_background expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("writing-substring") error=None remote_estimate=false
+CASE C-W03 MISMATCH category=writing_background expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE C-W04 MISMATCH category=writing_background expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE C-E01 MATCH category=engineering expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE C-E02 MATCH category=engineering expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE C-E03 MATCH category=engineering expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE C-E04 MATCH category=engineering expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE C-S01 MATCH category=summary expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("transform-substring") error=None remote_estimate=false
+CASE C-S02 MATCH category=summary expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("transform-substring") error=None remote_estimate=false
+CASE C-S03 MATCH category=summary expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("transform-substring") error=None remote_estimate=false
+CASE C-S04 MATCH category=summary expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("transform-substring") error=None remote_estimate=false
+CASE C-T01 MISMATCH category=material_separation expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-T02 MISMATCH category=material_separation expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("api-substring") error=None remote_estimate=false
+CASE C-M01 MATCH category=context expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("writing-substring") error=None remote_estimate=false
+CASE C-M02 MATCH category=context expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("writing-substring") error=None remote_estimate=false
+CASE C-M03 MISMATCH category=context expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=false
+CASE C-M04 MISMATCH category=context expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=false
+CASE C-M05 MATCH category=context expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE C-M06 MATCH category=context expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-E01 MATCH category=engineering expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-E02 MATCH category=engineering expected=Allowed(["gpt"]) selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-N01 MISMATCH category=local_negation expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-N02 MISMATCH category=local_negation expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-N03 MATCH category=local_negation expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-N04 MATCH category=local_negation expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-C01 MISMATCH category=conflict expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-C02 MISMATCH category=conflict expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("backend-substring") error=None remote_estimate=false
+CASE H-U01 MISMATCH category=unknown expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=true
+CASE H-U02 MISMATCH category=unknown expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=true
+CASE H-U03 MATCH category=unknown expected=One("undecided") selected=None source=NoMatchReject rule=None error=Some("no_qualified_candidate") remote_estimate=false
+CASE H-U04 MATCH category=unknown expected=One("undecided") selected=None source=NoMatchReject rule=None error=Some("no_qualified_candidate") remote_estimate=false
+CASE H-R01 MATCH category=research expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("research-substring") error=None remote_estimate=false
+CASE H-R02 MATCH category=research expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("research-substring") error=None remote_estimate=false
+CASE H-L01 MATCH category=light expected=One("deepseek") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Rule rule=Some("fast-substring") error=None remote_estimate=false
+CASE H-L02 MATCH category=light expected=One("deepseek") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Rule rule=Some("fast-substring") error=None remote_estimate=false
+CASE H-M01 MISMATCH category=context expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=false
+CASE H-M02 MISMATCH category=context expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=false
+CASE H-M03 MISMATCH category=context expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=false
+CASE H-M04 MISMATCH category=context expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=false
+CASE H-H01 MATCH category=hard_rule expected=One("gpt") selected=Some(RouteMember { provider: "offline", id: "gpt" }) source=Rule rule=Some("structured-tool-error") error=None remote_estimate=false
+CASE H-H02 MISMATCH category=hard_rule expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=true
+CASE H-H03 MISMATCH category=hard_rule expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=true
+CASE H-H04 MISMATCH category=hard_rule expected=One("undecided") selected=Some(RouteMember { provider: "offline", id: "deepseek" }) source=Default rule=Some("default") error=None remote_estimate=true
+CASE H-I01 MATCH category=material_separation expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("writing-substring") error=None remote_estimate=false
+CASE H-I02 MATCH category=material_separation expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Rule rule=Some("writing-substring") error=None remote_estimate=false
+CASE H-P01 MATCH category=protection expected=One("gemini") selected=Some(RouteMember { provider: "offline", id: "gemini" }) source=Binding rule=None error=None remote_estimate=false
+CASE H-P02 MATCH category=protection expected=One("undecided") selected=None source=Rejected rule=None error=Some("state_conflict") remote_estimate=false
+CASE H-P03 MATCH category=protection expected=One("undecided") selected=None source=Rejected rule=None error=Some("state_expired_or_unknown") remote_estimate=false
+CASE H-P04 MATCH category=protection expected=One("undecided") selected=None source=Rejected rule=Some("images") error=Some("capability_filter") remote_estimate=false
+CASE H-P05 MATCH category=protection expected=One("gpt") selected=None source=Rejected rule=Some("backend-substring") error=Some("context_limit") remote_estimate=false
+CASE H-P06 MATCH category=protection expected=One("undecided") selected=None source=Rejected rule=None error=Some("budget_unestimable") remote_estimate=false
+CASE H-F01 MATCH category=remote_contract expected=One("undecided") selected=None source=NoMatchReject rule=None error=Some("no_qualified_candidate") remote_estimate=true
+  PENDING_NOT_EXECUTED: classifier_timeout_at_most_once, on_error_reject_zero_business_sends
+CASE H-F02 MATCH category=remote_contract expected=One("undecided") selected=None source=NoMatchReject rule=None error=Some("no_qualified_candidate") remote_estimate=true
+  PENDING_NOT_EXECUTED: classifier_outside_member_at_most_once, reject_outside_member_zero_business_sends
+
+SPLIT calibration: 28 cases
+CATEGORY boundary: misrouted=5/8 (62.50%)
+CATEGORY context: misrouted=2/6 (33.33%)
+CATEGORY engineering: misrouted=0/4 (0.00%)
+CATEGORY material_separation: misrouted=2/2 (100.00%)
+CATEGORY summary: misrouted=0/4 (0.00%)
+CATEGORY writing_background: misrouted=2/4 (50.00%)
+TOTAL_MISMATCH: 11/28 (39.29%)
+LOCAL_DIRECT_ACCURACY: 16/24 (66.67%)
+LOCAL_DIRECT_COVERAGE: 21/24 (87.50%)
+FORCED_BINDING_EXCLUDED: 0/28 (0.00%)
+LEGACY_NO_MATCH_PROXY: 4/28 (14.29%)
+  DEFAULT_SELECTION: 4/28 (14.29%)
+  NO_MATCH_REJECT: 0/28 (0.00%)
+ESTIMATED_REMOTE_IF_OPTED_IN (NOT CALLED): 2/28 (7.14%)
+REMOTE_DISALLOWED_NO_MATCH: 2/28 (7.14%)
+PENDING_RUNTIME_CASES (NOT EXECUTED): 0/28 (0.00%)
+ROUTING_P95_US: 16.400 (nearest-rank 27/28; one timed local decision per case)
+
+SPLIT holdout: 34 cases
+CATEGORY conflict: misrouted=2/2 (100.00%)
+CATEGORY context: misrouted=4/4 (100.00%)
+CATEGORY engineering: misrouted=0/2 (0.00%)
+CATEGORY hard_rule: misrouted=3/4 (75.00%)
+CATEGORY light: misrouted=0/2 (0.00%)
+CATEGORY local_negation: misrouted=2/4 (50.00%)
+CATEGORY material_separation: misrouted=0/2 (0.00%)
+CATEGORY protection: misrouted=0/6 (0.00%)
+CATEGORY remote_contract: misrouted=0/2 (0.00%)
+CATEGORY research: misrouted=0/2 (0.00%)
+CATEGORY unknown: misrouted=2/4 (50.00%)
+TOTAL_MISMATCH: 13/34 (38.24%)
+LOCAL_DIRECT_ACCURACY: 11/15 (73.33%)
+LOCAL_DIRECT_COVERAGE: 13/13 (100.00%)
+FORCED_BINDING_EXCLUDED: 3/34 (8.82%)
+LEGACY_NO_MATCH_PROXY: 13/31 (41.94%)
+  DEFAULT_SELECTION: 9/31 (29.03%)
+  NO_MATCH_REJECT: 4/31 (12.90%)
+ESTIMATED_REMOTE_IF_OPTED_IN (NOT CALLED): 7/31 (22.58%)
+REMOTE_DISALLOWED_NO_MATCH: 6/31 (19.35%)
+PENDING_RUNTIME_CASES (NOT EXECUTED): 2/34 (5.88%)
+ROUTING_P95_US: 17.400 (nearest-rank 33/34; one timed local decision per case)
+
+SPLIT all: 62 cases
+CATEGORY boundary: misrouted=5/8 (62.50%)
+CATEGORY conflict: misrouted=2/2 (100.00%)
+CATEGORY context: misrouted=6/10 (60.00%)
+CATEGORY engineering: misrouted=0/6 (0.00%)
+CATEGORY hard_rule: misrouted=3/4 (75.00%)
+CATEGORY light: misrouted=0/2 (0.00%)
+CATEGORY local_negation: misrouted=2/4 (50.00%)
+CATEGORY material_separation: misrouted=2/4 (50.00%)
+CATEGORY protection: misrouted=0/6 (0.00%)
+CATEGORY remote_contract: misrouted=0/2 (0.00%)
+CATEGORY research: misrouted=0/2 (0.00%)
+CATEGORY summary: misrouted=0/4 (0.00%)
+CATEGORY unknown: misrouted=2/4 (50.00%)
+CATEGORY writing_background: misrouted=2/4 (50.00%)
+TOTAL_MISMATCH: 24/62 (38.71%)
+LOCAL_DIRECT_ACCURACY: 27/39 (69.23%)
+LOCAL_DIRECT_COVERAGE: 34/37 (91.89%)
+FORCED_BINDING_EXCLUDED: 3/62 (4.84%)
+LEGACY_NO_MATCH_PROXY: 17/59 (28.81%)
+  DEFAULT_SELECTION: 13/59 (22.03%)
+  NO_MATCH_REJECT: 4/59 (6.78%)
+ESTIMATED_REMOTE_IF_OPTED_IN (NOT CALLED): 9/59 (15.25%)
+REMOTE_DISALLOWED_NO_MATCH: 8/59 (13.56%)
+PENDING_RUNTIME_CASES (NOT EXECUTED): 2/62 (3.23%)
+ROUTING_P95_US: 17.300 (nearest-rank 59/62; one timed local decision per case)

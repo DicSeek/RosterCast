@@ -5,6 +5,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ActionObjectEditor, blankPattern } from "./EvidenceEditor";
+import { broadHardRuleWarning } from "../../lib/hybridValidation";
 import type {
   ModelConfig,
   RouteCondition,
@@ -29,6 +31,7 @@ function memberLabel(member: RouteMember, models: ModelConfig[]): string {
 }
 
 function blankCondition(type: RouteCondition["type"]): RouteCondition {
+  if (type === "action_object") return { type, pattern: blankPattern() };
   if (type === "keywords") return { type, keywords: [""] };
   if (type === "input_length") return { type, min: null, max: null };
   if (type === "difficulty") return { type, difficulty: "simple" };
@@ -144,7 +147,9 @@ function ConditionEditor({
   condition,
   onChange,
   onRemove,
+  hybrid,
 }: {
+  hybrid: boolean;
   condition: RouteCondition;
   onChange: (condition: RouteCondition) => void;
   onRemove: () => void;
@@ -159,6 +164,7 @@ function ConditionEditor({
         className={selectClass}
       >
         <option value="keywords">多语言关键词</option>
+        {hybrid && <option value="action_object">动作与交付物组合</option>}
         <option value="has_images">含图片</option>
         <option value="input_length">输入长度区间</option>
         <option value="tool_error">工具报错信号</option>
@@ -171,6 +177,7 @@ function ConditionEditor({
           onChange={(keywords) => onChange({ type: "keywords", keywords })}
         />
       )}
+      {condition.type === "action_object" && <ActionObjectEditor value={condition.pattern} onChange={(pattern) => onChange({ type: "action_object", pattern })} />}
       {condition.type === "difficulty" && (
         <select
           aria-label="难度分类"
@@ -216,7 +223,7 @@ function ConditionEditor({
           <span className="text-slate-500">字符</span>
         </div>
       )}
-      {condition.type !== "keywords" && condition.type !== "input_length" && condition.type !== "difficulty" && (
+      {condition.type !== "keywords" && condition.type !== "action_object" && condition.type !== "input_length" && condition.type !== "difficulty" && (
         <span className="text-xs text-slate-500">请求信号满足时成立</span>
       )}
       <button
@@ -238,6 +245,7 @@ export function RuleEditor({
   models,
   members,
   allowFallback,
+  hybrid = false,
   onChange,
   onMove,
   onRemove,
@@ -248,6 +256,7 @@ export function RuleEditor({
   models: ModelConfig[];
   members: RouteMember[];
   allowFallback: boolean;
+  hybrid?: boolean;
   onChange: (rule: RouteRule) => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
@@ -317,6 +326,7 @@ export function RuleEditor({
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       </div>
+      {hybrid && broadHardRuleWarning(rule) && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">孤立“写 / 分析 / 快速”等泛词会抢走其他职责的请求。请改为明确短语、动作与交付物组合或职责证据，不要用泛词强制分流。</p>}
       {allowFallback && <FallbackMemberEditor primary={rule.target} value={rule.fallback_members ?? []}
         members={members} models={models} label={`规则 ${index + 1} 备选成员`}
         onChange={(fallback_members) => onChange({ ...rule, fallback_members })} />}
@@ -325,6 +335,7 @@ export function RuleEditor({
           <ConditionEditor
             key={conditionIndex}
             condition={condition}
+            hybrid={hybrid}
             onChange={(next) =>
               onChange({
                 ...rule,

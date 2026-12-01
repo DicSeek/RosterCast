@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Plus, Route, Save, ShieldAlert, Trash2 } from "lucide-react";
 import { api } from "../lib/tauri";
-import { routingReasonLabel } from "../lib/routingReason";
+import { validateHybridGroup } from "../lib/hybridValidation";
+import { MigrationPanel } from "./smart/MigrationPanel";
+import { PreviewDecision } from "./smart/PreviewDecision";
+import { RolePanel } from "./smart/RolePanel";
 import { FallbackMemberEditor, RouteMemberSelect, RuleEditor } from "./smart/RuleEditor";
 import { AiDraftPanel } from "./smart/AiDraftPanel";
 import { ClassifierPanel } from "./smart/ClassifierPanel";
@@ -12,6 +15,7 @@ import type {
   PreviewInbound,
   RouteCondition,
   RouteGroup,
+  RouteGroupStrategy,
   RouteMember,
   RouteRule,
 } from "../lib/types";
@@ -58,7 +62,7 @@ function blankRule(target: RouteMember): RouteRule {
   };
 }
 
-function blankGroup(config: Config): RouteGroup {
+function blankGroup(config: Config, strategy: RouteGroupStrategy): RouteGroup {
   const models = config.models ?? [];
   const first = models[0]
     ? { provider: models[0].provider, id: models[0].id }
@@ -74,6 +78,9 @@ function blankGroup(config: Config): RouteGroup {
     name: "新建路由组",
     description: "",
     enabled: true,
+    strategy,
+    hard_rules: [],
+    roles: [],
     members: [first, second],
     rules: [],
     default_member: first,
@@ -142,6 +149,7 @@ function validateGroup(group: RouteGroup, models: ModelConfig[]): string | null 
     if (!seen.has(memberKey(rule.target))) return `规则「${rule.name}」的目标成员不在组内`;
     if (rule.conditions.length === 0) return `规则「${rule.name}」至少需要一个条件`;
     for (const condition of rule.conditions) {
+      if (condition.type === "action_object") return "动作对象条件仅支持新版 hard_rules，不支持传统 rules";
       if (condition.type === "keywords") {
         const words = condition.keywords;
         if (!words.length || words.some((word) => !word.trim())) return `规则「${rule.name}」的关键词不能为空`;
@@ -162,7 +170,7 @@ function validateGroup(group: RouteGroup, models: ModelConfig[]): string | null 
       }
     }
   }
-  return null;
+  return validateHybridGroup(group);
 }
 
 export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) {
@@ -172,6 +180,9 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(
     normalized.route_groups.length ? 0 : null,
   );
+  const [newStrategy, setNewStrategy] = useState<RouteGroupStrategy>("hybrid_v1");
+  const [migrationPending, setMigrationPending] = useState(false);
+  const [configurationCheck, setConfigurationCheck] = useState<{ key: string; warnings: string[]; error: string | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -212,6 +223,8 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   aiContext.current = aiContextKey;
   const pendingCandidate = candidateContext.current === aiContextKey ? aiCandidate : null;
   const selected = pendingCandidate ?? baseSelected;
+  const hybrid = selected?.strategy === "hybrid_v1";
+  const selectedRules = selected ? (hybrid ? selected.hard_rules ?? [] : selected.rules) : [];
   const assistant = models.find((m) => JSON.stringify({ provider: m.provider, id: m.id }) === assistantKey);
   const previewDraft = pendingCandidate ? { ...draft, route_groups: groups.map((g, i) => i === selectedIndex ? pendingCandidate : g) } : draft;
   const previewKey = JSON.stringify([
@@ -221,6 +234,19 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   const currentPreviewKey = useRef(previewKey);
   currentPreviewKey.current = previewKey;
   const previewRequest = useRef(0);
+  const configurationKey = JSON.stringify([previewDraft, selectedIndex]);
+  useEffect(() => {
+    // Native, local-only structural validation also supplies Rust's authoritative
+    // hard-rule overlap warnings and classifier URL/recursion checks.
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (!selected || validateGroup(selected, models)) return;
+      void api.validateConfig(previewDraft).then((result) => {
+        if (!cancelled) setConfigurationCheck({ key: configurationKey, warnings: result.warnings, error: result.error });
+      }).catch(() => { /* Save and preview still perform authoritative validation. */ });
+    }, 400);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [configurationKey]);
 
   useEffect(() => {
     previewRequest.current += 1;
@@ -249,7 +275,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   }, []);
 
   const generateAiDraft = async () => {
-    if (!baseSelected || !assistant || !aiConsent || pendingCandidate || aiBusy) return;
+    if (!baseSelected || !assistant || !aiConsent || pendingCandidate || aiBusy || migrationPending) return;
     if (!/^[a-z0-9-]{1,64}$/.test(baseSelected.id)) {
       setFeedback({ ok: false, text: "组 ID 必须为 1-64 个小写字母、数字或连字符，请先修正后再生成草案" });
       return;
@@ -306,8 +332,12 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
     else updateGroups(groups.map((group, index) => (index === selectedIndex ? next : group)));
   };
 
+  const updateRules = (rules: RouteRule[]) => {
+    if (selected) updateSelected({ ...selected, ...(hybrid ? { hard_rules: rules } : { rules }) });
+  };
+
   const addGroup = () => {
-    const group = blankGroup(draft);
+    const group = blankGroup(draft, newStrategy);
     let id = group.id;
     let suffix = 2;
     while (groups.some((item) => item.id === id)) id = `new-route-group-${suffix++}`;
@@ -330,7 +360,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
     if (!selected) return;
     // An empty group has no routing rules to preserve yet. Existing rule
     // targets/defaults remain explicit repairs, never silently retargeted.
-    const default_member = selected.rules.length === 0 && members.length
+    const default_member = selected.rules.length === 0 && !selected.hard_rules?.length && !selected.roles?.length && members.length
       && !members.some((member) => memberKey(member) === memberKey(selected.default_member))
       ? members[0] : selected.default_member;
     updateSelected({
@@ -344,6 +374,9 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
         fallback_members: rule.fallback_members?.filter((fallback) =>
           members.some((member) => memberKey(member) === memberKey(fallback))),
       })),
+      // Never silently retarget a known responsibility/hard rule when removing a member.
+      hard_rules: selected.hard_rules?.map((rule) => ({ ...rule, fallback_members: rule.fallback_members?.filter((m) => members.some((member) => memberKey(member) === memberKey(m))) })),
+      roles: selected.roles?.map((role) => ({ ...role, fallback_members: role.fallback_members?.filter((m) => members.some((member) => memberKey(member) === memberKey(m))) })),
       member_responsibilities: selected.member_responsibilities?.filter((role) =>
         members.some((member) => memberKey(member) === memberKey(role.member)),
       ),
@@ -361,8 +394,8 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   };
 
   const handleSave = async () => {
-    if (pendingCandidate || aiBusy) {
-      setFeedback({ ok: false, text: "请先明确确认采用或丢弃 AI 草案，再保存并应用" });
+    if (pendingCandidate || aiBusy || migrationPending) {
+      setFeedback({ ok: false, text: "请先明确确认采用或丢弃 AI / 迁移草案，再保存并应用" });
       return;
     }
     const ids = new Set<string>();
@@ -388,6 +421,10 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
     setSaving(true);
     setFeedback(null);
     try {
+      // Rust remains the single authority for complete structure/security validation,
+      // including providers, classifier self-recursion and group-wide constraints.
+      const validation = await api.validateConfig(draft);
+      if (!validation.valid) throw new Error(validation.error ?? "配置未通过内核校验");
       const warnings = await onSaveConfig(draft);
       setFeedback({
         ok: true,
@@ -459,13 +496,13 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
           <div>
             <h1 className="text-base font-semibold">自定义智能路由</h1>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              在选定的模型组内按有序规则选路，可显式开启运行时 LLM 分类器；默认严格，只有显式开启才使用组内备选。
+              支持传统规则与按任务分工的混合路由；只在选定组内分流，未识别不等于简单。草案确认后仍需保存并应用。
             </p>
           </div>
         </div>
         <button
           type="button"
-          disabled={saving || !!pendingCandidate || aiBusy}
+          disabled={saving || !!pendingCandidate || aiBusy || migrationPending}
           data-testid="save-route-groups"
           onClick={() => void handleSave()}
           className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
@@ -500,6 +537,12 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
               <Plus className="h-3.5 w-3.5" /> 新建
             </button>
           </div>
+          <label className="mb-3 block space-y-1 px-1 text-xs">新建策略
+            <select aria-label="新建路由组策略" className={`w-full ${selectClass}`} value={newStrategy} onChange={(e) => setNewStrategy(e.target.value as RouteGroupStrategy)}>
+              <option value="hybrid_v1">hybrid_v1 · 按任务分工混合路由</option><option value="legacy">legacy · 传统有序规则</option>
+            </select>
+            <span className="block text-[11px] text-slate-500">{newStrategy === "hybrid_v1" ? "硬规则 → 本地职责 → 可选远程 → 默认/拒绝；新组不启用远程。" : "保留传统子串匹配和可选的前置分类器。"}</span>
+          </label>
           <div className="space-y-1.5">
             {groups.map((group, index) => (
               <button
@@ -527,7 +570,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                 </div>
                 <div className="mt-1 truncate font-mono text-[11px] text-slate-500">route/{group.id}</div>
                 <div className="mt-1 text-[11px] text-slate-400">
-                  {group.members.length} 个成员 · {group.rules.length} 条规则
+                  {group.strategy === "hybrid_v1" ? `混合分工 · ${group.roles?.length ?? 0} 个职责 · ${group.hard_rules?.length ?? 0} 条硬规则` : `传统规则 · ${group.rules.length} 条`}
                 </div>
               </button>
             ))}

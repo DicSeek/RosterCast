@@ -84,6 +84,66 @@ const COMPLEX_ZH: &[&str] = &[
     "根本原因",
 ];
 
+/// Something is wrong and the user wants it fixed. These are troubleshooting
+/// requests even when written as one short sentence ("这里有个 bug").
+const TROUBLE_EN: &[&str] = &[
+    "bug",
+    "error",
+    "crash",
+    "broke",
+    "broken",
+    "fails",
+    "failed",
+    "failing",
+    "doesn't work",
+    "does not work",
+    "not working",
+    "exception",
+    "panic",
+    "traceback",
+    "stack trace",
+    "wrong",
+    "debug",
+    "error handling",
+    "issue",
+    "problem",
+    "stuck",
+    "blocked",
+    "blocking",
+    "deadlock",
+];
+
+const TROUBLE_ZH: &[&str] = &[
+    "报错",
+    "出错",
+    "错误",
+    "崩溃",
+    "故障",
+    "异常",
+    "调试",
+    "不工作",
+    "没反应",
+    "失败",
+    "不生效",
+    "不起作用",
+    "有问题",
+    "什么问题",
+    "出问题",
+    "不对",
+    "闪退",
+    "卡死",
+    "挂了",
+    "坏了",
+    "这么慢",
+    "很慢",
+    "太慢",
+    "卡顿",
+    "阻塞",
+    "卡住",
+    "不兼容",
+    "死锁",
+];
+
 const TOOL_ERROR_MARKERS: &[&str] = &[
     "exit code",
     "exit status",
@@ -290,13 +350,49 @@ const TASK_INTENT_ZH: &[&str] = &[
     "重构",
     "迁移",
     "排查",
+    "写一个",
+    "写个",
+    "做一个",
+    "做个",
 ];
 
 /// Domain nouns make a short question look like trivia while actually being a
 /// hard engineering question, so they disqualify the simple-QA shortcut.
 const ENGINEERING_NOUNS_ZH: &[&str] = &[
-    "服务", "数据库", "接口", "部署", "集群", "锁", "内存", "线程", "进程", "网络", "性能", "安全",
-    "架构", "系统", "模块", "后端", "服务端", "并发", "缓存", "索引", "算法", "事务", "连接池",
+    "服务",
+    "数据库",
+    "接口",
+    "部署",
+    "集群",
+    "锁",
+    "内存",
+    "线程",
+    "进程",
+    "网络",
+    "性能",
+    "安全",
+    "架构",
+    "系统",
+    "模块",
+    "后端",
+    "服务端",
+    "并发",
+    "缓存",
+    "索引",
+    "算法",
+    "事务",
+    "连接池",
+    "代码",
+    "函数",
+    "程序",
+    "代码块",
+    "报错",
+    "错误",
+    "爬虫",
+    "网站",
+    "接口",
+    "组件",
+    "脚本",
 ];
 
 const ENGINEERING_NOUNS_EN: &[&str] = &[
@@ -319,6 +415,13 @@ const ENGINEERING_NOUNS_EN: &[&str] = &[
     "transaction",
     "connection",
     "pool",
+    "code",
+    "function",
+    "program",
+    "script",
+    "bug",
+    "error",
+    "crash",
 ];
 
 const FILE_SUFFIXES: &[&str] = &[".rs", ".ts", ".tsx", ".js", ".py", ".toml", ".json", ".md"];
@@ -368,12 +471,19 @@ pub fn assess_difficulty_with_policy(
     let is_simple_task = is_simple_task(&lower, raw);
     let is_simple_qa = is_simple_qa(&lower, raw);
     let asks_for_work = has_task_intent(&lower, raw);
+    let has_trouble = contains_ascii_word(&lower, TROUBLE_EN) || contains_any(raw, TROUBLE_ZH);
 
     if has_complex && (is_trivial || is_narrow || is_simple_task || is_simple_qa) {
         return decision(Tier::Flagship, "complex_and_narrow_conflict");
     }
     if has_complex {
         return decision(Tier::Flagship, "complex_task");
+    }
+
+    // A failure report is troubleshooting even when it is a short sentence:
+    // "这里有个 bug" / "it broke" carry no task verb but still need diagnosis.
+    if has_trouble && !is_trivial && !is_narrow {
+        return decision(Tier::Flagship, "troubleshooting");
     }
 
     // Large user-supplied context is an escalation signal, but a plainly bounded
@@ -439,15 +549,46 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|needle| haystack.contains(needle))
 }
 
-fn contains_complex_signal(lower: &str, raw: &str) -> bool {
-    contains_any(lower, COMPLEX_EN) || contains_any(raw, COMPLEX_ZH)
+/// English signals must match at word boundaries. Plain substring matching made
+/// "information" hit "format" and turned any English sentence containing it into
+/// a narrow task. Chinese has no spaces, so Chinese lists keep plain `contains`.
+fn contains_ascii_word(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| {
+        if needle.is_empty() {
+            return false;
+        }
+        // Require the match to start at a word boundary, so "format" no longer
+        // hits "information" and "lock" no longer hits "block". Suffixes stay
+        // allowed on purpose: "formatting" and "debugging" are the same signal.
+        let mut from = 0;
+        while let Some(pos) = haystack[from..].find(needle) {
+            let start = from + pos;
+            let at_word_start = haystack[..start]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_ascii_alphanumeric());
+            if at_word_start {
+                return true;
+            }
+            from = start + needle.chars().next().map_or(1, char::len_utf8);
+        }
+        false
+    })
+}
+
+pub(crate) fn contains_complex_signal(lower: &str, raw: &str) -> bool {
+    contains_ascii_word(lower, COMPLEX_EN) || contains_any(raw, COMPLEX_ZH)
 }
 
 fn contains_narrow_signal(lower: &str, raw: &str) -> bool {
-    contains_any(lower, NARROW_EN) || contains_any(raw, NARROW_ZH)
+    contains_ascii_word(lower, NARROW_EN) || contains_any(raw, NARROW_ZH)
 }
 
-fn is_trivial_chat(lower: &str, raw: &str) -> bool {
+pub(crate) fn contains_trouble_signal(lower: &str, raw: &str) -> bool {
+    contains_ascii_word(lower, TROUBLE_EN) || contains_any(raw, TROUBLE_ZH)
+}
+
+pub(crate) fn is_trivial_chat(lower: &str, raw: &str) -> bool {
     let lower_stripped = strip_punctuation(lower);
     let raw_stripped = strip_punctuation(raw);
     raw.chars().count() <= 40
@@ -456,7 +597,7 @@ fn is_trivial_chat(lower: &str, raw: &str) -> bool {
             .any(|phrase| lower_stripped == *phrase || raw_stripped == *phrase)
 }
 
-fn is_ambiguous_followup(lower: &str, raw: &str) -> bool {
+pub(crate) fn is_ambiguous_followup(lower: &str, raw: &str) -> bool {
     let lower_stripped = strip_punctuation(lower);
     let raw_stripped = strip_punctuation(raw);
     AMBIGUOUS_EXACT
@@ -498,8 +639,8 @@ fn is_simple_task(lower: &str, raw: &str) -> bool {
         && (contains_any(lower, SIMPLE_TASK_EN) || contains_any(raw, SIMPLE_TASK_ZH))
 }
 
-fn has_task_intent(lower: &str, raw: &str) -> bool {
-    contains_any(lower, TASK_INTENT_EN) || contains_any(raw, TASK_INTENT_ZH)
+pub(crate) fn has_task_intent(lower: &str, raw: &str) -> bool {
+    contains_ascii_word(lower, TASK_INTENT_EN) || contains_any(raw, TASK_INTENT_ZH)
 }
 
 /// A short prompt may take the Flash shortcut only when nothing in it asks for
@@ -521,15 +662,25 @@ fn is_short_chat(raw: &str, asks_for_work: bool) -> bool {
     {
         return false;
     }
-    !contains_any(&lower, ENGINEERING_NOUNS_EN) && !contains_any(raw, ENGINEERING_NOUNS_ZH)
+    !contains_ascii_word(&lower, ENGINEERING_NOUNS_EN) && !contains_any(raw, ENGINEERING_NOUNS_ZH)
 }
 
-fn is_simple_qa(lower: &str, raw: &str) -> bool {
+pub(crate) fn is_simple_qa(lower: &str, raw: &str) -> bool {
     if raw.chars().count() > 180 || raw.contains('\n') {
         return false;
     }
+    // Bare "为什么" / "怎么办" are ambiguous follow-ups, not trivia questions;
+    // the question-word prefix below must not swallow them.
+    if is_ambiguous_followup(lower, raw) {
+        return false;
+    }
     // A one-line question about a lock, a database, or concurrency is not trivia.
-    if contains_any(lower, ENGINEERING_NOUNS_EN) || contains_any(raw, ENGINEERING_NOUNS_ZH) {
+    if contains_ascii_word(lower, ENGINEERING_NOUNS_EN) || contains_any(raw, ENGINEERING_NOUNS_ZH) {
+        return false;
+    }
+    // "如何实现一个 X？" / "how do I build X?" is a build request phrased as a
+    // question. A trailing question mark must not turn it into trivia.
+    if has_task_intent(lower, raw) {
         return false;
     }
     let question_mark_count = raw
@@ -568,6 +719,80 @@ fn is_simple_qa(lower: &str, raw: &str) -> bool {
         ]
         .iter()
         .any(|prefix| raw.starts_with(prefix))
+}
+
+/// Recognize only a single bounded numeric binary operation, optionally framed
+/// as a short question. This is an intent signal, not an arithmetic evaluator.
+pub(crate) fn is_simple_arithmetic(lower: &str, raw: &str) -> bool {
+    if raw.chars().count() > 80 || raw.contains('\n') || has_task_intent(lower, raw) {
+        return false;
+    }
+
+    let mut expression = raw.trim();
+    let lower_expression = expression.to_ascii_lowercase();
+    for prefix in ["what is ", "what's ", "calculate ", "计算", "算一下"] {
+        if lower_expression.starts_with(prefix) {
+            expression = &expression[prefix.len()..];
+            break;
+        }
+    }
+    expression = expression.trim();
+    loop {
+        let trimmed = expression
+            .trim_end_matches(['?', '？', '。', '！', '='])
+            .trim_end();
+        if trimmed.len() == expression.len() {
+            break;
+        }
+        expression = trimmed;
+    }
+    for suffix in ["等于几", "等于多少", "是多少"] {
+        if let Some(stripped) = expression.strip_suffix(suffix) {
+            expression = stripped;
+            break;
+        }
+    }
+
+    let compact: String = expression.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact.is_empty() || compact.len() > 32 {
+        return false;
+    }
+    let operators: Vec<_> = compact
+        .char_indices()
+        .filter(|(_, c)| matches!(*c, '+' | '-' | '*' | '×' | '/' | '÷'))
+        .collect();
+    let [(operator_index, operator)] = operators.as_slice() else {
+        let mut chars = compact.chars();
+        let Some(left) = chars.next() else {
+            return false;
+        };
+        let Some(operator) = chars.next() else {
+            return false;
+        };
+        let Some(right) = chars.next() else {
+            return false;
+        };
+        let numeral = |c| {
+            matches!(
+                c,
+                '零' | '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '两' | '十'
+            )
+        };
+        return chars.next().is_none()
+            && numeral(left)
+            && matches!(operator, '加' | '减' | '乘' | '除')
+            && numeral(right);
+    };
+    let operator_len = operator.len_utf8();
+    let left = &compact[..*operator_index];
+    let right = &compact[*operator_index + operator_len..];
+    let numeric_operand = |operand: &str| {
+        !operand.is_empty()
+            && operand.chars().any(|c| c.is_ascii_digit())
+            && operand.chars().all(|c| c.is_ascii_digit() || c == '.')
+            && operand.chars().filter(|c| *c == '.').count() <= 1
+    };
+    numeric_operand(left) && numeric_operand(right)
 }
 
 fn count_code_blocks(raw: &str) -> usize {
@@ -762,8 +987,37 @@ mod tests {
     }
 
     #[test]
+    fn short_failure_reports_are_troubleshooting_not_chat() {
+        // A one-line failure report needs diagnosis even without a task verb.
+        for text in [
+            "帮我看看这个错误",
+            "这里有个bug",
+            "这个崩溃怎么解决",
+            "线上出故障了",
+            "这个函数返回类型不对",
+            "报错了怎么办",
+            "it broke",
+            "fix the bug",
+            "why is it crashing",
+            "blocking issue",
+            "there is a problem here",
+        ] {
+            let result = classify(text);
+            assert_eq!(result.tier, Tier::Flagship, "{text}: {result:?}");
+        }
+        // Bare ambiguous follow-ups stay Flagship instead of falling into simple_qa.
+        for text in ["为什么", "为什么？", "怎么办"] {
+            assert_eq!(classify(text).tier, Tier::Flagship, "{text}");
+        }
+    }
+
+    #[test]
     fn short_chat_without_task_intent_still_uses_flash() {
-        for text in ["今天天气怎么样？", "讲个笑话", "What is the past tense of go?"] {
+        for text in [
+            "今天天气怎么样？",
+            "讲个笑话",
+            "What is the past tense of go?",
+        ] {
             let result = classify(text);
             assert_eq!(result.tier, Tier::Flash, "{text}: {result:?}");
         }
