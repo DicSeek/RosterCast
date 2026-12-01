@@ -26,7 +26,54 @@ fn validate_group(config: &Config, group: &RouteGroup) -> Result<Vec<String>, St
     candidate.route_groups.push(group.clone());
     candidate
         .validate_structure()
-        .map_err(|_| "Hybrid AI 草案未通过结构校验（字段、条件或成员不合法；不回显正文）".into())
+        .map_err(|e| format!("Hybrid AI 草案未通过结构校验（{e}）"))
+}
+
+fn sanitize_slug_id(raw: &str, prefix: &str, index: usize, used: &mut HashSet<String>) -> String {
+    let mut slug = String::new();
+    let mut prev_hyphen = false;
+    for ch in raw.trim().chars() {
+        let mapped = if ch.is_ascii_alphanumeric() {
+            Some(ch.to_ascii_lowercase())
+        } else if matches!(ch, '-' | '_' | ' ' | '/') {
+            Some('-')
+        } else {
+            None
+        };
+        if let Some(c) = mapped {
+            if c == '-' {
+                if !slug.is_empty() && !prev_hyphen {
+                    slug.push('-');
+                }
+                prev_hyphen = true;
+            } else {
+                slug.push(c);
+                prev_hyphen = false;
+            }
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        slug = format!("{prefix}-{}", index + 1);
+    }
+    if slug.len() > 64 {
+        slug.truncate(64);
+        while slug.ends_with('-') {
+            slug.pop();
+        }
+    }
+    let base = slug.clone();
+    let mut suffix = 2usize;
+    while !used.insert(slug.clone()) {
+        let tag = format!("-{suffix}");
+        let keep = 64usize.saturating_sub(tag.len());
+        let head: String = base.chars().take(keep).collect();
+        slug = format!("{}{tag}", head.trim_end_matches('-'));
+        suffix += 1;
+    }
+    slug
 }
 
 pub(super) fn validate_request_structure(
@@ -150,6 +197,23 @@ pub(super) fn finalize(
     group.default_fallbacks = content.default_fallbacks;
     group.on_no_match = content.on_no_match;
 
+    // Normalize AI-emitted IDs (e.g. snake_case / uppercase) and blank names before
+    // structural validation so minor formatting quirks don't discard valid drafts.
+    let mut used_rule_ids = HashSet::new();
+    for (i, rule) in group.hard_rules.iter_mut().enumerate() {
+        rule.id = sanitize_slug_id(&rule.id, "rule", i, &mut used_rule_ids);
+        if rule.name.trim().is_empty() {
+            rule.name = rule.id.clone();
+        }
+    }
+    let mut used_role_ids = HashSet::new();
+    for (i, role) in group.roles.iter_mut().enumerate() {
+        role.id = sanitize_slug_id(&role.id, "role", i, &mut used_role_ids);
+        if role.name.trim().is_empty() {
+            role.name = role.id.clone();
+        }
+    }
+
     // Validate the complete original shape before dropping fabricated members,
     // including oversized/invalid rules or evidence aimed at invented members.
     let mut shape = group.clone();
@@ -239,5 +303,25 @@ pub(super) fn prompt(request: &AiRouteDraftRequest, members: &[Value]) -> String
         "default_member":{"provider":"从成员中选","id":"从成员中选"},
         "default_fallbacks":[],"on_no_match":"default","warnings":[]
     });
-    format!("只生成 JSON 草案。输入数据：\n{input}\n输出结构：{schema}\n{INSTRUCTION}\n本地层支持三种 builtin_template：engineering_analysis（复杂工程/排错/分析，配给旗舰或工程模型）、writing_translation（文案/润色/翻译/总结）、general_light（日常简单问答/轻任务，配给轻量模型，可设 light_task_mode=true）；也支持有独立交付物与配套动作的有限证据（deliverables/actions/action_object_patterns/independent_signals/exclusions）。用户说某模型适合「简单任务/轻量」时应为其生成 general_light 职责并优先设为 default_member；说某模型是「旗舰模型/主力复杂」时应为其生成 engineering_analysis 职责。仅当自定义职责无法用上述模板或动作+交付物表达时，才置 evidence={{}} 并在 warnings 给出对照样例。roles 必须按职责 ID → 组内 provider/id 绑定；每项必须提供 positive_examples 与 negative_examples。硬规则仅表示用户明确强制映射；优先级为数组顺序，最多 64 条，每条 1..16 个条件。条件只允许 keywords / action_object / has_images / tool_error / structured_output / input_length / difficulty（simple 或 complex，仅辅助条件，严禁全量两分）。关键词必须有区分度，英文完整词，中文完整短语/组合。保留与本次描述无关的已有硬规则与职责；不要输出旧 rules/member_responsibilities/strategy/classifier/legacy_snapshot/权重。on_no_match 只能 default 或 reject（默认保持 default），default_member 和所有目标/备选只能组内成员，每个备选列表最多 8 个且不能重复或含主目标。新组默认不启用远程分类；编排草案不能修改远程开关。不要把用户描述原文复制为名称或额外说明。")
+    format!("只生成 JSON 草案。输入数据：\n{input}\n输出结构：{schema}\n{INSTRUCTION}\n所有 rule.id 和 role.id 只能包含小写字母、数字和连字符 -（禁止下划线 _ 或中文）。本地层支持三种 builtin_template：engineering_analysis（复杂工程/排错/分析，配给旗舰或工程模型）、writing_translation（文案/润色/翻译/总结）、general_light（日常简单问答/轻任务，配给轻量模型，可设 light_task_mode=true）；也支持有独立交付物与配套动作的有限证据（deliverables/actions/action_object_patterns/independent_signals/exclusions）。用户说某模型适合「简单任务/轻量」时应为其生成 general_light 职责并优先设为 default_member；说某模型是「旗舰模型/主力复杂」时应为其生成 engineering_analysis 职责。仅当自定义职责无法用上述模板或动作+交付物表达时，才置 evidence={{}} 并在 warnings 给出对照样例。roles 必须按职责 ID → 组内 provider/id 绑定；每项必须提供 positive_examples 与 negative_examples。硬规则仅表示用户明确强制映射；优先级为数组顺序，最多 64 条，每条 1..16 个条件。条件只允许 keywords / action_object / has_images / tool_error / structured_output / input_length / difficulty（simple 或 complex，仅辅助条件，严禁全量两分）。关键词必须有区分度，英文完整词，中文完整短语/组合。保留与本次描述无关的已有硬规则与职责；不要输出旧 rules/member_responsibilities/strategy/classifier/legacy_snapshot/权重。on_no_match 只能 default 或 reject（默认保持 default），default_member 和所有目标/备选只能组内成员，每个备选列表最多 8 个且不能重复或含主目标。新组默认不启用远程分类；编排草案不能修改远程开关。不要把用户描述原文复制为名称或额外说明。")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_slug_id;
+    use std::collections::HashSet;
+
+    #[test]
+    fn sanitize_slug_id_normalizes_snake_case_uppercase_chinese_and_duplicates() {
+        let mut used = HashSet::new();
+        assert_eq!(
+            sanitize_slug_id("General_Light / V1", "role", 0, &mut used),
+            "general-light-v1"
+        );
+        assert_eq!(
+            sanitize_slug_id("general_light__v1", "role", 1, &mut used),
+            "general-light-v1-2"
+        );
+        assert_eq!(sanitize_slug_id("简单任务", "role", 2, &mut used), "role-3");
+    }
 }
