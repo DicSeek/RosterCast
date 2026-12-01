@@ -236,20 +236,19 @@ export function ClientsPage({
   const tokenConfigured = localTokenStatus?.configured === true;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div className="mac-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <div>
-          <h1 className="text-base font-semibold">客户端接入</h1>
+          <h1 className="text-[16px] font-semibold tracking-tight">客户端接入</h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            打开开关即把客户端配置指向本网关（写入前自动备份），关闭开关即恢复。
-            检测始终只读；灰色的客户端未在本机检测到。
+            打开开关即可接入 RosterCast（写入前自动备份原配置），关闭即无损还原。
           </p>
         </div>
         <button
           type="button"
           disabled={detecting || busyId !== null}
           onClick={() => void load(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800"
+          className="mac-btn-secondary !text-xs"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${detecting ? "animate-spin" : ""}`} />
           重新检测
@@ -257,13 +256,13 @@ export function ClientsPage({
       </div>
 
       {mockActive && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          演示模式不会写入真实客户端配置；已管理的客户端仍可关闭开关恢复。
+        <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+          演示模式不会修改真实客户端配置；已接入的客户端仍可关闭开关恢复。
         </div>
       )}
 
       {!mockActive && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mac-card p-4">
           <LocalTokenControl
             tokenKeyName={tokenKeyName}
             tokenSource={tokenSource}
@@ -272,7 +271,7 @@ export function ClientsPage({
             mockActive={mockActive}
             onRefreshSecrets={refreshSecrets}
             onFeedback={setFeedback}
-            helperText="接入时会按客户端支持的方式保存本机网关令牌，不在界面回显。令牌轮换后，请在对应客户端详情中刷新令牌。"
+            helperText="接入时会自动写入本机访问令牌；如更换了令牌，展开对应客户端点一次刷新即可。"
           />
         </div>
       )}

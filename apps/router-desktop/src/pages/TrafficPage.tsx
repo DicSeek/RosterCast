@@ -255,9 +255,9 @@ export function TrafficPage({
 
       {/* Sanitized Detail Drawer */}
       {selected && (
-        <aside className="flex w-80 shrink-0 flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-            <h3 className="text-sm font-semibold">脱敏请求详情</h3>
+        <aside className="mac-card flex w-80 shrink-0 flex-col p-5">
+          <div className="flex items-center justify-between border-b border-black/[0.06] pb-3 dark:border-white/[0.08]">
+            <h3 className="text-[14px] font-semibold">请求详情</h3>
             <button
               type="button"
               onClick={() => setSelected(null)}

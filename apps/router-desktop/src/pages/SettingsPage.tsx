@@ -359,8 +359,8 @@ export function SettingsPage({
       </section>
 
       {/* Local Server & Security */}
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-sm font-semibold">本机服务、端口与安全边界</h2>
+      <section className="mac-card space-y-4 p-5">
+        <h2 className="text-[14px] font-semibold">本机端口与安全</h2>
         <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
           <label className="space-y-1">
             <span className="text-[11px] text-slate-500">
@@ -486,8 +486,8 @@ export function SettingsPage({
       </section>
 
       {/* Desktop Behavior & Diagnostics */}
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-sm font-semibold">桌面行为与脱敏诊断</h2>
+      <section className="mac-card space-y-4 p-5">
+        <h2 className="text-[14px] font-semibold">桌面行为与诊断</h2>
         <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
           <label className="flex items-center gap-2">
             <input

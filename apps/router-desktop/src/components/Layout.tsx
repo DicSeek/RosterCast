@@ -40,15 +40,27 @@ interface LayoutProps {
   children: ReactNode;
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] =
-  [
-    { id: "dashboard", label: "总览", icon: LayoutDashboard },
-    { id: "providers", label: "模型与供应商", icon: Server },
-    { id: "smart-routes", label: "智能路由", icon: Route },
-    { id: "clients", label: "客户端接入", icon: Plug },
-    { id: "traffic", label: "实时流量", icon: Activity },
-    { id: "settings", label: "设置", icon: Settings },
-  ];
+const NAV_GROUPS: {
+  title: string;
+  items: { id: NavTab; label: string; icon: typeof LayoutDashboard }[];
+}[] = [
+  {
+    title: "工作台",
+    items: [
+      { id: "dashboard", label: "总览", icon: LayoutDashboard },
+      { id: "smart-routes", label: "智能路由", icon: Route },
+      { id: "traffic", label: "实时流量", icon: Activity },
+    ],
+  },
+  {
+    title: "配置",
+    items: [
+      { id: "providers", label: "模型与供应商", icon: Server },
+      { id: "clients", label: "客户端接入", icon: Plug },
+      { id: "settings", label: "设置", icon: Settings },
+    ],
+  },
+];
 
 export function Layout({
   activeTab,
@@ -100,12 +112,18 @@ export function Layout({
           };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#f5f5f7] text-[#1d1d1f] dark:bg-[#161618] dark:text-[#f5f5f7]">
-      {/* Left Navigation Sidebar (macOS vibrancy style) */}
-      <aside className="flex w-[224px] shrink-0 flex-col border-r border-black/[0.06] bg-white/75 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#1c1c1e]/85">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#f6f6f8] text-[#1d1d1f] dark:bg-[#141416] dark:text-[#f5f5f7]">
+      {/* Left Navigation Sidebar (macOS Sonoma/Sequoia vibrancy style) */}
+      <aside className="flex w-[228px] shrink-0 flex-col border-r border-black/[0.06] bg-[#eceef2]/80 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#1c1c1f]/90">
         <div className="flex h-16 items-center gap-3 px-4">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#007aff] via-[#3478f6] to-[#5856d6] text-xs font-bold tracking-tight text-white shadow-[0_2px_8px_rgba(0,122,255,0.32),inset_0_1px_0_rgba(255,255,255,0.3)]">
-            RC
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#0a84ff] via-[#3478f6] to-[#5e5ce6] text-white shadow-[0_3px_10px_rgba(10,132,255,0.32),inset_0_1px_0_rgba(255,255,255,0.35)]">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="6" cy="12" r="2.2" fill="currentColor" stroke="none" />
+              <path d="M8.5 12h4.2c1.8 0 2.8-4.5 5.3-4.5" />
+              <path d="M8.5 12h4.2c1.8 0 2.8 4.5 5.3 4.5" />
+              <circle cx="19" cy="7.5" r="1.7" fill="currentColor" stroke="none" />
+              <circle cx="19" cy="16.5" r="1.7" fill="currentColor" stroke="none" />
+            </svg>
           </div>
           <div className="min-w-0">
             <div className="truncate text-[14px] font-semibold tracking-tight">
@@ -117,26 +135,33 @@ export function Layout({
           </div>
         </div>
 
-        <nav className="flex-1 space-y-0.5 px-2.5 py-2">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectTab(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-all ${
-                  active
-                    ? "bg-[#007aff]/12 text-[#007aff] dark:bg-[#0a84ff]/20 dark:text-[#64d2ff]"
-                    : "text-slate-600 hover:bg-black/[0.04] hover:text-[#1d1d1f] dark:text-slate-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+        <nav className="flex-1 space-y-4 px-2.5 py-2">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className="space-y-0.5">
+              <div className="px-3 pb-1 text-[11px] font-medium tracking-wide text-slate-400 dark:text-slate-500">
+                {group.title}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectTab(item.id)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-all ${
+                      active
+                        ? "bg-white text-[#007aff] shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:bg-white/[0.12] dark:text-[#64d2ff] dark:shadow-none"
+                        : "text-slate-600 hover:bg-black/[0.04] hover:text-[#1d1d1f] dark:text-slate-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-black/[0.06] p-3 dark:border-white/[0.08]">

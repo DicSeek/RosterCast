@@ -86,15 +86,15 @@ export function LocalTokenControl({
 
   return (
     <>
-      <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs dark:border-slate-700 dark:bg-slate-950">
+      <div className="mac-inset space-y-2 px-3.5 py-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-slate-400" />
             <span>
-              本机网关令牌状态（<code className="font-mono">{tokenKeyName}</code>）：
+              本机访问令牌（<code className="font-mono">{tokenKeyName}</code>）：
               {localTokenStatus?.configured ? (
-                <code className="ml-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-emerald-700 dark:text-emerald-300">
-                  {localTokenStatus.masked_preview} ({localTokenStatus.source_used})
+                <code className="ml-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-mono text-emerald-700 dark:text-emerald-300">
+                  {localTokenStatus.masked_preview}
                 </code>
               ) : (
                 <span className="ml-1 text-rose-600 dark:text-rose-400">
@@ -112,10 +112,10 @@ export function LocalTokenControl({
                 setCustomTokenInput("");
                 setCustomTokenOpen(true);
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+              className="mac-btn-secondary !py-1 !text-xs"
             >
               <PenLine className="h-3 w-3" />
-              手动输入自定义令牌
+              自定义令牌
             </button>
             <button
               type="button"
@@ -162,9 +162,9 @@ export function LocalTokenControl({
             }
           }}
         >
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-            <h3 id="custom-token-title" className="text-sm font-semibold">
-              手动设置网关令牌：{tokenKeyName}
+          <div className="mac-card w-full max-w-md p-5 shadow-2xl">
+            <h3 id="custom-token-title" className="text-[14px] font-semibold">
+              设置访问令牌：{tokenKeyName}
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               自定义令牌将直接写入本机 Windows 凭据管理器{reloadSuffix}，保存后仅显示掩码，不可二次回显明文。

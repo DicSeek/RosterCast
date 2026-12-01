@@ -311,12 +311,12 @@ export function App() {
       gatewayBusy={gatewayBusy}
     >
       {bannerError && (
-        <div className="mx-auto mb-4 flex max-w-6xl items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
-          <span>{bannerError}</span>
+        <div className="mx-auto mb-4 flex max-w-6xl items-center justify-between rounded-2xl border border-rose-500/20 bg-rose-500/[0.08] px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
+          <span className="leading-relaxed">{bannerError}</span>
           <button
             type="button"
             onClick={() => setBannerError(null)}
-            className="ml-4 font-semibold underline"
+            className="ml-4 shrink-0 rounded-full px-2.5 py-1 font-medium hover:bg-rose-500/10"
           >
             关闭
           </button>
@@ -324,15 +324,15 @@ export function App() {
       )}
 
       {(hasUnappliedChanges || draftError) && (
-        <div role="status" className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100">
+        <div role="status" className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.09] px-4 py-3 text-xs text-amber-900 dark:text-amber-100">
           <div>
-            <strong>{draftError ? "磁盘草稿读取异常" : "磁盘草稿有未应用变更"}</strong>
-            <p className="mt-1">{draftError ?? "供应商与模型页编辑磁盘草稿；自定义智能路由、客户端接入与试测只使用网关当前快照。保存草稿不会热重载运行中网关。"}</p>
-            {mockStatus.active && <p className="mt-1">当前为离线模拟模式；成功应用磁盘草稿后会退出模拟模式。</p>}
+            <strong className="font-semibold">{draftError ? "本地配置读取异常" : "有尚未生效的配置草稿"}</strong>
+            <p className="mt-0.5 text-amber-800/90 dark:text-amber-200/85">{draftError ?? "模型与供应商页的修改目前仅保存在草稿中，点击右侧按钮立即应用到运行中的服务。"}</p>
+            {mockStatus.active && <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/80">应用后会自动退出离线演示模式。</p>}
           </div>
           <button type="button" disabled={applyBusy || gatewayBusy || !diskDraft || Boolean(draftError)} onClick={() => void handleApplyDiskDraft()}
-            className="shrink-0 rounded-lg bg-amber-700 px-3 py-2 font-semibold text-white hover:bg-amber-800 disabled:opacity-50">
-            {applyBusy ? "正在校验并应用…" : "应用到网关（热重载）"}
+            className="shrink-0 rounded-full bg-amber-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-all hover:bg-amber-700 disabled:opacity-50">
+            {applyBusy ? "应用中…" : "立即应用"}
           </button>
         </div>
       )}
