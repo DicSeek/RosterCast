@@ -52,7 +52,8 @@ pub async fn select_runtime_route(
         .read()
         .expect("auto target lock poisoned")
         .clone();
-    let requested_model = if requested_model.trim() == "auto" {
+    let normalized_model = crate::config::normalize_gateway_model_alias(requested_model);
+    let requested_model = if normalized_model.as_ref() == "auto" {
         if let Some(pinned) =
             selector::select_auto_continuation(&state.config, &state.affinity, req, protocols)?
         {
@@ -71,7 +72,7 @@ pub async fn select_runtime_route(
         }
         target.as_str()
     } else {
-        requested_model
+        normalized_model.as_ref()
     };
     if let Some(group) = state.config.route_group_for_model(requested_model) {
         use crate::routing::classifier::hybrid::{classify_hybrid, ClassifierGate, RemoteOutcome};

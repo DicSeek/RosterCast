@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -210,21 +211,51 @@ impl RouteGroup {
     }
 }
 
+/// Normalizes Claude Desktop 3P gateway model route wrappers into canonical
+/// RosterCast aliases (`auto`, `fast`, `strong`, `route/<id>`).
+///
+/// Claude Desktop 3P rejects `inferenceModels` entries whose `name` does not
+/// reference an Anthropic model (e.g. `claude-sonnet-4-5`, `anthropic/claude-*`),
+/// so RosterCast registers prefixed gateway routes like
+/// `rostercast-auto/claude-sonnet-4-5` and `route-<id>/claude-sonnet-4-5`.
+pub fn normalize_gateway_model_alias(requested_model: &str) -> Cow<'_, str> {
+    let trimmed = requested_model.trim();
+    if let Some((prefix, suffix)) = trimmed.split_once('/') {
+        if suffix.starts_with("claude-") && !suffix.contains('/') {
+            match prefix {
+                "rostercast-auto" => return Cow::Borrowed("auto"),
+                "rostercast-fast" => return Cow::Borrowed("fast"),
+                "rostercast-strong" => return Cow::Borrowed("strong"),
+                _ => {
+                    if let Some(id) = prefix.strip_prefix("route-") {
+                        if !id.is_empty() {
+                            return Cow::Owned(format!("route/{id}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Cow::Borrowed(trimmed)
+}
+
 impl Config {
     /// Includes disabled groups so requests reject explicitly instead of
     /// falling through to unrecognized_model_policy and the legacy tier path.
     pub fn route_group_for_model(&self, requested_model: &str) -> Option<&RouteGroup> {
-        let id = requested_model.trim().strip_prefix("route/")?;
+        let normalized = normalize_gateway_model_alias(requested_model);
+        let id = normalized.strip_prefix("route/")?;
         self.route_groups.iter().find(|group| group.id == id)
     }
 
     /// Auto is an internal placeholder for a known group only. Callers must
     /// pass the original name to a `select_*_for_model` selector afterwards.
     pub fn resolve_request_alias(&self, requested_model: &str) -> Option<ModelAlias> {
-        if self.route_group_for_model(requested_model).is_some() {
+        let normalized = normalize_gateway_model_alias(requested_model);
+        if self.route_group_for_model(&normalized).is_some() {
             Some(ModelAlias::Auto)
         } else {
-            self.routing.resolve_model_alias(requested_model)
+            self.routing.resolve_model_alias(&normalized)
         }
     }
 

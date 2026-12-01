@@ -144,7 +144,9 @@ pub async fn handle_messages(
     let mut parsed = parse_messages_signals(obj)?;
     // Parse capability signals before sampling runtime controls, so a target
     // switch during parsing cannot hide an image/structured-output requirement.
-    if state.config.route_group_for_model(&model_str).is_some() || model_str.trim() == "auto" {
+    if state.config.route_group_for_model(&model_str).is_some()
+        || crate::config::normalize_gateway_model_alias(&model_str).as_ref() == "auto"
+    {
         if has_tool_result_image(obj) {
             parsed.capabilities.images = true;
         }
@@ -642,8 +644,11 @@ pub async fn handle_count_tokens(
             )
         })?;
 
+    let normalized_model = crate::config::normalize_gateway_model_alias(model_str);
     let mut parsed = parse_messages_signals(obj)?;
-    if state.config.route_group_for_model(model_str).is_some() || model_str.trim() == "auto" {
+    if state.config.route_group_for_model(model_str).is_some()
+        || normalized_model.as_ref() == "auto"
+    {
         if has_tool_result_image(obj) {
             parsed.capabilities.images = true;
         }
@@ -677,12 +682,13 @@ pub async fn handle_count_tokens(
         .read()
         .expect("auto target lock poisoned")
         .clone();
-    let selected = if model_str.trim() == "auto" {
+    let is_auto = normalized_model.as_ref() == "auto";
+    let selected = if is_auto {
         target.as_str()
     } else {
-        model_str
+        normalized_model.as_ref()
     };
-    let pinned = if model_str.trim() == "auto" {
+    let pinned = if is_auto {
         crate::routing::selector::select_auto_continuation(
             &state.config,
             &state.affinity,
@@ -696,7 +702,7 @@ pub async fn handle_count_tokens(
     let mut plan = if let Some((plan, _)) = pinned {
         plan
     } else {
-        if model_str.trim() == "auto"
+        if is_auto
             && selected != "auto"
             && !state
                 .config

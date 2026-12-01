@@ -39,18 +39,54 @@ fn profile_path(root: &Path, id: &str) -> PathBuf {
     root.join("configLibrary").join(format!("{id}.json"))
 }
 
+fn claude_model_entry(name: &str, label: &str) -> Value {
+    json!({
+        "name": name,
+        "labelOverride": label,
+        "supports1m": true,
+    })
+}
+
+fn route_group_claude_name(id: &str) -> String {
+    format!("route-{id}/claude-sonnet-4-5")
+}
+
 fn inference_models(ep: &Endpoints) -> Vec<Value> {
     let selected_id = ep.target_model.strip_prefix("route/");
     let mut models = Vec::new();
-    if selected_id.is_some() {
-        models.push(json!({"name": ep.target_model}));
+    if let Some(id) = selected_id {
+        let label = ep
+            .route_groups
+            .iter()
+            .find(|group| group.id == id)
+            .map(|group| format!("RosterCast · {} (route/{id})", group.name))
+            .unwrap_or_else(|| format!("RosterCast · route/{id}"));
+        models.push(claude_model_entry(&route_group_claude_name(id), &label));
     }
-    models.extend(["auto", "fast", "strong"].map(|name| json!({"name": name})));
+    models.extend([
+        claude_model_entry(
+            "rostercast-auto/claude-sonnet-4-5",
+            "RosterCast 自动分流 (auto)",
+        ),
+        claude_model_entry(
+            "rostercast-fast/claude-haiku-4-5",
+            "RosterCast 轻量档 (fast)",
+        ),
+        claude_model_entry(
+            "rostercast-strong/claude-opus-4-5",
+            "RosterCast 旗舰档 (strong)",
+        ),
+    ]);
     models.extend(
         ep.route_groups
             .iter()
             .filter(|group| Some(group.id.as_str()) != selected_id)
-            .map(|group| json!({"name": group.external_model()})),
+            .map(|group| {
+                claude_model_entry(
+                    &route_group_claude_name(&group.id),
+                    &format!("RosterCast · {} ({})", group.name, group.external_model()),
+                )
+            }),
     );
     models
 }
@@ -198,7 +234,7 @@ pub(crate) fn inspect(
             .and_then(|models| models.get(0))
             .and_then(|model| model.get("name"))
             .and_then(Value::as_str)
-            .map(str::to_owned),
+            .map(|name| router_core::config::normalize_gateway_model_alias(name).into_owned()),
     };
     out
 }
@@ -464,7 +500,10 @@ mod tests {
         let config: Value = serde_json::from_str(&profile_text).unwrap();
         assert_eq!(config["inferenceGatewayAuthScheme"], "bearer");
         assert_eq!(config["inferenceGatewayBaseUrl"], ep.base());
-        assert_eq!(config["inferenceModels"][0]["name"], "auto");
+        assert_eq!(
+            config["inferenceModels"][0]["name"],
+            "rostercast-auto/claude-sonnet-4-5"
+        );
         let plaintext = unseal_for_test(config[API_KEY].as_str().unwrap());
         let payload = plaintext
             .strip_prefix("anthropic.claude.crossProfileSecret.v1:")
@@ -521,12 +560,15 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(profile["inferenceModels"][0]["name"], "route/second");
+        assert_eq!(
+            profile["inferenceModels"][0]["name"],
+            "route-second/claude-sonnet-4-5"
+        );
         assert!(profile["inferenceModels"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|model| model["name"] == "route/first"));
+            .any(|model| model["name"] == "route-first/claude-sonnet-4-5"));
         let detected = inspect(&root, &f.backups(), ADDR, None);
         assert_eq!(detected.status.model.as_deref(), Some("route/second"));
         let saved: SavedImport =
