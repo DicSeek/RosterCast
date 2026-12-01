@@ -159,6 +159,7 @@ fn diagnostic_config(config: &router_core::config::Config) -> serde_json::Value 
 }
 
 fn hidden_command(bin: &str) -> Command {
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
     let mut cmd = Command::new(bin);
     #[cfg(target_os = "windows")]
     {
