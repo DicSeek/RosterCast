@@ -231,20 +231,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn diagnostic_config_omits_entire_hybrid_draft_and_full_legacy_snapshot() {
-        use router_core::config::{LegacyRouteGroupSnapshot, RouteGroup};
+    fn diagnostic_config_omits_entire_route_group_content() {
+        use router_core::config::RouteGroup;
         let mut cfg = crate::storage::default_starter_config();
         let member = serde_json::json!({"provider":cfg.models[0].provider,"id":cfg.models[0].id});
         let other = serde_json::json!({"provider":cfg.models[1].provider,"id":cfg.models[1].id});
         let marker = "PRIVATE_HYBRID_DIAGNOSTIC_SENTINEL";
         let mut group: RouteGroup = serde_json::from_value(serde_json::json!({
             "id":"work","name":marker,"description":marker,"enabled":true,
-            "members":[member,other],"rules":[],"default_member":member,
-            "on_no_match":"default","member_responsibilities":[]
+            "members":[member,other],"default_member":member,
+            "on_no_match":"default"
         }))
         .unwrap();
-        group.legacy_snapshot = Some(Box::new(LegacyRouteGroupSnapshot::from(&group)));
-        group.strategy = router_core::config::RouteGroupStrategy::HybridV1;
         group.hard_rules = serde_json::from_value(serde_json::json!([{
             "id":"private","name":marker,"match_mode":"any",
             "conditions":[{"type":"keywords","keywords":[marker]}],"target":member
@@ -262,13 +260,7 @@ mod tests {
         assert_eq!(diagnostic["route_groups"]["count"], cfg.route_groups.len());
         assert_eq!(diagnostic["route_groups"]["content"], "omitted_for_privacy");
         assert!(!diagnostic.to_string().contains(marker));
-        for field in [
-            "legacy_snapshot",
-            "original_group",
-            "positive_examples",
-            "negative_examples",
-            "hard_rules",
-        ] {
+        for field in ["positive_examples", "negative_examples", "hard_rules"] {
             assert!(!diagnostic.to_string().contains(field));
         }
     }

@@ -5,10 +5,10 @@ mod drafts;
 
 use router_core::affinity::{AffinityKey, AffinityStore, AffinityTarget};
 use router_core::config::{
-    Config, LegacyRouteGroupSnapshot, ModelAlias, Protocol, RoleLocalEvidence, RouteCondition,
-    RouteDifficulty, RouteGroup, RouteGroupStrategy, RouteMatchMode, RouteMember, RouteNoMatch,
-    RouteRoleConfig, RouteRule, Tier, UnrecognizedModelPolicy, MAX_ROUTE_CONDITIONS,
-    MAX_ROUTE_ID_BYTES, MAX_ROUTE_KEYWORDS, MAX_ROUTE_KEYWORD_CHARS, MAX_ROUTE_RULES,
+    Config, ModelAlias, Protocol, RoleLocalEvidence, RouteCondition, RouteDifficulty, RouteGroup,
+    RouteMatchMode, RouteMember, RouteNoMatch, RouteRoleConfig, RouteRule, Tier,
+    UnrecognizedModelPolicy, MAX_ROUTE_CONDITIONS, MAX_ROUTE_ID_BYTES, MAX_ROUTE_KEYWORDS,
+    MAX_ROUTE_KEYWORD_CHARS, MAX_ROUTE_RULES,
 };
 use router_core::routing::selector::{
     preview_route_decision, select_chat_route_for_model, select_messages_route_for_model,
@@ -118,16 +118,13 @@ upstream_state = true
     )
     .unwrap();
     config.route_groups.push(RouteGroup {
-        strategy: Default::default(),
-        hard_rules: Vec::new(),
         roles: Vec::new(),
-        legacy_snapshot: None,
         id: "work".into(),
         name: "Work".into(),
         description: "  用户原话\nKeep as written.  ".into(),
         enabled: true,
         members: vec![member("small"), member("large"), member("third")],
-        rules: vec![
+        hard_rules: vec![
             rule("debug", vec![keywords(&["DEBUG", "排错"])], "large"),
             rule("image", vec![RouteCondition::HasImages], "third"),
         ],
@@ -135,7 +132,6 @@ upstream_state = true
         default_fallbacks: Vec::new(),
         allow_member_fallback: false,
         on_no_match: RouteNoMatch::Default,
-        member_responsibilities: Vec::new(),
         classifier: None,
     });
     config.validate_structure().unwrap();
@@ -182,10 +178,10 @@ fn rules_are_ordered_and_default_is_strict_with_no_fallbacks() {
     )
     .unwrap();
     assert_eq!(first.primary.model_id, "large");
-    assert_eq!(first.reason_code, "group:work:debug");
+    assert_eq!(first.reason_code, "group:work:hard_rule_matched");
     assert_eq!(first.target_tier, Tier::Flagship);
     assert!(first.fallbacks.is_empty());
-    config.route_groups[0].rules.swap(0, 1);
+    config.route_groups[0].hard_rules.swap(0, 1);
     let swapped = select_route_plan_for_model(
         &config,
         &affinity,
@@ -195,7 +191,7 @@ fn rules_are_ordered_and_default_is_strict_with_no_fallbacks() {
     )
     .unwrap();
     assert_eq!(swapped.primary.model_id, "third");
-    assert_eq!(swapped.reason_code, "group:work:image");
+    assert_eq!(swapped.reason_code, "group:work:hard_rule_matched");
     let default = select_route_plan_for_model(
         &config,
         &affinity,
@@ -205,7 +201,7 @@ fn rules_are_ordered_and_default_is_strict_with_no_fallbacks() {
     )
     .unwrap();
     assert_eq!(default.primary.model_id, "small");
-    assert_eq!(default.reason_code, "group:work:default");
+    assert_eq!(default.reason_code, "group:work:unrecognized_default");
     config.route_groups[0].on_no_match = RouteNoMatch::Reject;
     let err = select_route_plan_for_model(
         &config,
@@ -223,10 +219,10 @@ fn rules_are_ordered_and_default_is_strict_with_no_fallbacks() {
 fn all_five_condition_types_and_any_all_are_deterministic() {
     let mut config = config();
     let affinity = affinity();
-    config.route_groups[0].rules = vec![rule(
+    config.route_groups[0].hard_rules = vec![rule(
         "combined",
         vec![
-            keywords(&["ÉCOLE", "翻译"]),
+            keywords(&["ecole", "翻译"]),
             RouteCondition::HasImages,
             RouteCondition::InputLength {
                 min: Some(2),
@@ -237,7 +233,7 @@ fn all_five_condition_types_and_any_all_are_deterministic() {
         ],
         "large",
     )];
-    config.route_groups[0].rules[0].match_mode = RouteMatchMode::All;
+    config.route_groups[0].hard_rules[0].match_mode = RouteMatchMode::All;
     let mut req = request("翻译 École");
     req.required_capabilities.images = true;
     req.required_capabilities.structured_output = true;
@@ -253,7 +249,7 @@ fn all_five_condition_types_and_any_all_are_deterministic() {
         "route/work",
     )
     .unwrap();
-    assert_eq!(plan.reason_code, "group:work:combined");
+    assert_eq!(plan.reason_code, "group:work:hard_rule_matched");
     req.required_capabilities.images = false;
     // Select a capable default so the test isolates matching rather than eligibility.
     config.route_groups[0].default_member = member("third");
@@ -265,13 +261,13 @@ fn all_five_condition_types_and_any_all_are_deterministic() {
         "route/work",
     )
     .unwrap();
-    assert_eq!(plan.reason_code, "group:work:default");
-    config.route_groups[0].rules[0].match_mode = RouteMatchMode::Any;
-    for condition in config.route_groups[0].rules[0].conditions.clone() {
-        config.route_groups[0].rules[0].conditions = vec![condition.clone()];
+    assert_eq!(plan.reason_code, "group:work:unrecognized_default");
+    config.route_groups[0].hard_rules[0].match_mode = RouteMatchMode::Any;
+    for condition in config.route_groups[0].hard_rules[0].conditions.clone() {
+        config.route_groups[0].hard_rules[0].conditions = vec![condition.clone()];
         let mut single = request("unrelated content well beyond length bounds");
         match condition {
-            RouteCondition::Keywords { .. } => single.difficulty.latest_user_text = "école".into(),
+            RouteCondition::Keywords { .. } => single.difficulty.latest_user_text = "ecole".into(),
             RouteCondition::ActionObject { .. } => unreachable!("hybrid-only condition"),
             RouteCondition::HasImages => single.required_capabilities.images = true,
             RouteCondition::InputLength { .. } => {
@@ -301,7 +297,7 @@ fn all_five_condition_types_and_any_all_are_deterministic() {
             )
             .unwrap()
             .reason_code,
-            "group:work:combined"
+            "group:work:hard_rule_matched"
         );
     }
 }
@@ -309,7 +305,7 @@ fn all_five_condition_types_and_any_all_are_deterministic() {
 #[test]
 fn matching_ignores_system_prompts_tool_counts_prior_text_and_token_estimates() {
     let mut config = config();
-    config.route_groups[0].rules = vec![rule(
+    config.route_groups[0].hard_rules = vec![rule(
         "latest",
         vec![
             keywords(&["debug"]),
@@ -334,13 +330,13 @@ fn matching_ignores_system_prompts_tool_counts_prior_text_and_token_estimates() 
         "route/work",
     )
     .unwrap();
-    assert_eq!(plan.reason_code, "group:work:default");
+    assert_eq!(plan.reason_code, "group:work:unrecognized_default");
 }
 
 #[test]
 fn target_capability_context_and_budget_fail_without_trying_other_members() {
     let mut config = config();
-    config.route_groups[0].rules.clear();
+    config.route_groups[0].hard_rules.clear();
     let affinity = affinity();
     let mut req = request("task");
     req.required_capabilities.images = true;
@@ -394,7 +390,7 @@ fn target_capability_context_and_budget_fail_without_trying_other_members() {
         )
         .unwrap_err()
         .kind,
-        RouteErrorKind::BudgetLimit
+        RouteErrorKind::NoQualifiedCandidate
     );
     config.routing.max_request_cost_usd = Some(1.0);
     config.models[0].input_price_per_million_usd = None;
@@ -467,7 +463,7 @@ fn affinity_is_resolved_before_rules_and_cannot_escape_membership() {
     )
     .unwrap_err();
     assert_eq!(err.kind, RouteErrorKind::StateConflict);
-    assert!(err.message.contains("does not contain"));
+    assert_eq!(err.route_group.as_deref(), Some("work"));
     req.affinity_keys = vec![AffinityKey::ResponseId("unknown".into())];
     assert_eq!(
         select_route_plan_for_model(
@@ -648,16 +644,18 @@ fn disabled_known_groups_never_fall_through_and_unknowns_keep_policy() {
         Some(ModelAlias::Auto)
     );
     assert!(config.available_route_group_models().is_empty());
-    assert!(select_route_plan_for_model(
-        &config,
-        &affinity(),
-        &request("task"),
-        RuntimeModeOverride::Auto,
-        "route/work"
-    )
-    .unwrap_err()
-    .message
-    .contains("disabled"));
+    assert!(
+        select_route_plan_for_model(
+            &config,
+            &affinity(),
+            &request("task"),
+            RuntimeModeOverride::Auto,
+            "route/work"
+        )
+        .unwrap_err()
+        .kind
+            == RouteErrorKind::NoQualifiedCandidate
+    );
     assert_eq!(
         config.resolve_request_alias("route/missing"),
         Some(ModelAlias::Auto)
@@ -702,25 +700,26 @@ fn config_rejects_every_invalid_group_structure_without_normalizing_description(
     cfg.route_groups[0].default_member = member("missing");
     reject(cfg);
     let mut cfg = base.clone();
-    cfg.route_groups[0].rules[0].target = member("missing");
+    cfg.route_groups[0].hard_rules[0].target = member("missing");
     reject(cfg);
     let mut cfg = base.clone();
-    cfg.route_groups[0].rules[0].id = "Bad_Rule".into();
+    cfg.route_groups[0].hard_rules[0].id = "Bad_Rule".into();
     reject(cfg);
     let mut cfg = base.clone();
-    cfg.route_groups[0].rules[1].id = "debug".into();
+    cfg.route_groups[0].hard_rules[1].id = "debug".into();
     reject(cfg);
     let mut cfg = base.clone();
-    cfg.route_groups[0].rules[0].name.clear();
+    cfg.route_groups[0].hard_rules[0].name.clear();
     reject(cfg);
     let mut cfg = base.clone();
-    cfg.route_groups[0].rules = vec![cfg.route_groups[0].rules[0].clone(); MAX_ROUTE_RULES + 1];
+    cfg.route_groups[0].hard_rules =
+        vec![cfg.route_groups[0].hard_rules[0].clone(); MAX_ROUTE_RULES + 1];
     reject(cfg);
     let mut cfg = base.clone();
-    cfg.route_groups[0].rules[0].conditions.clear();
+    cfg.route_groups[0].hard_rules[0].conditions.clear();
     reject(cfg);
     let mut cfg = base.clone();
-    cfg.route_groups[0].rules[0].conditions =
+    cfg.route_groups[0].hard_rules[0].conditions =
         vec![RouteCondition::HasImages; MAX_ROUTE_CONDITIONS + 1];
     reject(cfg);
     for invalid in [
@@ -742,7 +741,7 @@ fn config_rejects_every_invalid_group_structure_without_normalizing_description(
         },
     ] {
         let mut cfg = base.clone();
-        cfg.route_groups[0].rules[0].conditions = vec![invalid];
+        cfg.route_groups[0].hard_rules[0].conditions = vec![invalid];
         reject(cfg);
     }
     let mut cfg = base.clone();
@@ -814,7 +813,7 @@ fn legacy_alias_serialization_selection_and_preview_are_preserved() {
 #[test]
 fn difficulty_condition_matches_any_all_and_offline_preview() {
     let mut config = config();
-    config.route_groups[0].rules = vec![rule(
+    config.route_groups[0].hard_rules = vec![rule(
         "simple-only",
         vec![RouteCondition::Difficulty {
             difficulty: RouteDifficulty::Simple,
@@ -824,7 +823,7 @@ fn difficulty_condition_matches_any_all_and_offline_preview() {
 
     let simple = request("你好");
     let selected = select_group(&config, &simple).unwrap();
-    assert_eq!(selected.reason_code, "group:work:simple-only");
+    assert_eq!(selected.reason_code, "group:work:hard_rule_matched");
     assert_eq!(selected.primary.model_id, "third");
     assert_eq!(selected.target_tier, Tier::Flash);
 
@@ -843,20 +842,20 @@ fn difficulty_condition_matches_any_all_and_offline_preview() {
     assert_eq!(preview.matched_rule.as_deref(), Some("simple-only"));
     assert_eq!(preview.target_tier, Some(Tier::Flash));
 
-    config.route_groups[0].rules[0].match_mode = RouteMatchMode::All;
-    config.route_groups[0].rules[0]
+    config.route_groups[0].hard_rules[0].match_mode = RouteMatchMode::All;
+    config.route_groups[0].hard_rules[0]
         .conditions
         .push(RouteCondition::HasImages);
     let no_image = select_group(&config, &simple).unwrap();
-    assert_eq!(no_image.reason_code, "group:work:default");
+    assert_eq!(no_image.reason_code, "group:work:unrecognized_default");
     let mut with_image = simple.clone();
     with_image.required_capabilities.images = true;
     assert_eq!(
         select_group(&config, &with_image).unwrap().reason_code,
-        "group:work:simple-only"
+        "group:work:hard_rule_matched"
     );
 
-    config.route_groups[0].rules = vec![rule(
+    config.route_groups[0].hard_rules = vec![rule(
         "complex-only",
         vec![RouteCondition::Difficulty {
             difficulty: RouteDifficulty::Complex,
@@ -899,14 +898,14 @@ fn preview_uses_the_real_group_selector_and_reports_group_rule_member_and_errors
     assert_eq!(preview.route_group.as_deref(), Some("work"));
     assert_eq!(preview.matched_rule.as_deref(), Some("debug"));
     assert_eq!(preview.selected_model.as_deref(), Some("large"));
-    assert_eq!(preview.reason_code, "group:work:debug");
+    assert_eq!(preview.reason_code, "group:work:hard_rule_matched");
 
     // "affinity" is a legal rule ID, not a sentinel for state bindings.
-    config.route_groups[0].rules[0].id = "affinity".into();
+    config.route_groups[0].hard_rules[0].id = "affinity".into();
     let preview = preview_route_decision(&config, &affinity, RuntimeModeOverride::Auto, &input);
     assert_eq!(preview.matched_rule.as_deref(), Some("affinity"));
-    assert_eq!(preview.reason_code, "group:work:affinity");
-    config.route_groups[0].rules[0].id = "debug".into();
+    assert_eq!(preview.reason_code, "group:work:hard_rule_matched");
+    config.route_groups[0].hard_rules[0].id = "debug".into();
     config
         .models
         .iter_mut()
@@ -930,13 +929,13 @@ fn preview_uses_the_real_group_selector_and_reports_group_rule_member_and_errors
     assert_eq!(rejected.matched_rule.as_deref(), Some("debug"));
     assert_eq!(rejected.selected_model.as_deref(), Some("large"));
     assert_eq!(rejected.selected_provider.as_deref(), Some("p"));
-    assert_eq!(rejected.target_tier, Some(Tier::Flagship));
+    assert_eq!(rejected.target_tier, None);
 
     config.route_groups[0].enabled = false;
     let preview = preview_route_decision(&config, &affinity, RuntimeModeOverride::Auto, &input);
     assert!(!preview.ok);
     assert_eq!(preview.route_group.as_deref(), Some("work"));
-    assert!(preview.error_message.unwrap().contains("disabled"));
+    assert_eq!(preview.decision_reason.as_deref(), Some("group_disabled"));
 }
 
 fn select_group(
@@ -955,7 +954,7 @@ fn select_group(
 #[test]
 fn explicit_fallbacks_are_inert_until_enabled_and_preserve_old_serde_defaults() {
     let mut cfg = config();
-    cfg.route_groups[0].rules.clear();
+    cfg.route_groups[0].hard_rules.clear();
     cfg.route_groups[0].default_fallbacks = vec![member("third"), member("large")];
     let mut req = request("task");
     assert!(select_group(&cfg, &req).unwrap().fallbacks.is_empty());
@@ -977,7 +976,7 @@ fn explicit_fallbacks_are_inert_until_enabled_and_preserve_old_serde_defaults() 
     assert!(old.default_fallbacks.is_empty());
     let serialized = serde_json::to_value(&old).unwrap();
     assert!(serialized.get("default_fallbacks").is_none());
-    let mut old_rule = serde_json::to_value(&config().route_groups[0].rules[0]).unwrap();
+    let mut old_rule = serde_json::to_value(&config().route_groups[0].hard_rules[0]).unwrap();
     old_rule.as_object_mut().unwrap().remove("fallback_members");
     assert!(serde_json::from_value::<RouteRule>(old_rule)
         .unwrap()
@@ -990,8 +989,8 @@ fn ordered_preflight_fallback_covers_images_context_budget_and_preview_rule_iden
     for case in ["images", "context", "budget"] {
         let mut cfg = config();
         cfg.route_groups[0].allow_member_fallback = true;
-        cfg.route_groups[0].rules = vec![rule("fallback", vec![keywords(&["task"])], "small")];
-        cfg.route_groups[0].rules[0].fallback_members = vec![member("third"), member("large")];
+        cfg.route_groups[0].hard_rules = vec![rule("fallback", vec![keywords(&["task"])], "small")];
+        cfg.route_groups[0].hard_rules[0].fallback_members = vec![member("third"), member("large")];
         let mut req = request("task");
         match case {
             "images" => req.required_capabilities.images = true,
@@ -1003,7 +1002,7 @@ fn ordered_preflight_fallback_covers_images_context_budget_and_preview_rule_iden
         }
         let plan = select_group(&cfg, &req).unwrap();
         assert_eq!(plan.primary.model_id, "third", "{case}");
-        assert_eq!(plan.reason_code, "group:work:fallback:fallback");
+        assert_eq!(plan.reason_code, "group:work:hard_rule_matched:fallback");
         assert_eq!(
             plan.fallbacks
                 .iter()
@@ -1025,26 +1024,19 @@ fn ordered_preflight_fallback_covers_images_context_budget_and_preview_rule_iden
             );
             assert!(preview.ok);
             assert_eq!(preview.matched_rule.as_deref(), Some("fallback"));
-            assert_eq!(preview.reason_code, "group:work:fallback:fallback");
+            assert_eq!(preview.reason_code, "group:work:hard_rule_matched:fallback");
         }
     }
 }
 
 #[test]
-fn hybrid_schema_defaults_to_legacy_and_validates_role_boundaries() {
+fn route_group_schema_roundtrips_and_validates_role_boundaries() {
     let cfg = config();
     let value = serde_json::to_value(&cfg.route_groups[0]).unwrap();
-    assert!(value.get("strategy").is_none());
-    assert!(value.get("hard_rules").is_none());
     let parsed: RouteGroup = serde_json::from_value(value).unwrap();
-    assert_eq!(parsed.strategy, RouteGroupStrategy::Legacy);
-    assert!(parsed.hard_rules.is_empty());
     assert!(parsed.roles.is_empty());
 
     let mut hybrid = cfg.clone();
-    hybrid.route_groups[0].strategy = RouteGroupStrategy::HybridV1;
-    let snapshot = LegacyRouteGroupSnapshot::from(&hybrid.route_groups[0]);
-    hybrid.route_groups[0].legacy_snapshot = Some(Box::new(snapshot));
     hybrid.route_groups[0].roles = vec![RouteRoleConfig {
         id: "writer".into(),
         name: "Writing".into(),
@@ -1057,7 +1049,6 @@ fn hybrid_schema_defaults_to_legacy_and_validates_role_boundaries() {
     }];
     hybrid.validate_structure().unwrap();
     let toml = hybrid.to_toml_string().unwrap();
-    assert!(toml.contains("strategy = \"hybrid_v1\""));
     let (roundtrip, ignored) = Config::parse(&toml).unwrap();
     assert!(ignored.is_empty(), "unexpected ignored fields: {ignored:?}");
     assert_eq!(roundtrip, hybrid);
@@ -1111,14 +1102,14 @@ fn default_protocol_preflight_can_switch_wire_but_connection_fallback_cannot() {
         id: "native".into(),
     };
     cfg.route_groups[0].members.push(native.clone());
-    cfg.route_groups[0].rules.clear();
+    cfg.route_groups[0].hard_rules.clear();
     cfg.route_groups[0].default_member = native.clone();
     cfg.route_groups[0].default_fallbacks = vec![member("third"), member("large")];
     cfg.route_groups[0].allow_member_fallback = true;
     let req = request("task");
     let plan = select_group(&cfg, &req).unwrap();
     assert_eq!(plan.primary.model_id, "third");
-    assert_eq!(plan.reason_code, "group:work:default:fallback");
+    assert_eq!(plan.reason_code, "group:work:unrecognized_default:fallback");
     cfg.route_groups[0].default_member = member("small");
     cfg.route_groups[0].default_fallbacks = vec![native, member("third"), member("large")];
     let (plan, wire) = select_messages_route_for_model(
@@ -1130,7 +1121,7 @@ fn default_protocol_preflight_can_switch_wire_but_connection_fallback_cannot() {
     )
     .unwrap();
     assert_eq!(wire, Protocol::Responses);
-    assert_eq!(plan.reason_code, "group:work:default");
+    assert_eq!(plan.reason_code, "group:work:unrecognized_default");
     assert_eq!(
         plan.fallbacks
             .iter()
@@ -1143,7 +1134,7 @@ fn default_protocol_preflight_can_switch_wire_but_connection_fallback_cannot() {
 #[test]
 fn all_failed_fallbacks_report_primary_error_and_never_escape_group() {
     let mut cfg = config();
-    cfg.route_groups[0].rules.clear();
+    cfg.route_groups[0].hard_rules.clear();
     cfg.route_groups[0].allow_member_fallback = true;
     cfg.route_groups[0].default_fallbacks = vec![member("third")];
     cfg.models
@@ -1188,7 +1179,7 @@ fn connect_candidates_obey_authorized_provider_order_and_retry_cap() {
     };
     cfg.models.push(model);
     cfg.route_groups[0].members.push(alternate.clone());
-    cfg.route_groups[0].rules.clear();
+    cfg.route_groups[0].hard_rules.clear();
     cfg.route_groups[0].allow_member_fallback = true;
     cfg.route_groups[0].default_fallbacks = vec![alternate, member("third"), member("large")];
     cfg.routing.max_connect_retries = 1;
@@ -1218,7 +1209,7 @@ fn enabled_fallbacks_cannot_override_affinity_or_repair_pinned_preflight_failure
     let mut cfg = config();
     cfg.route_groups[0].allow_member_fallback = true;
     cfg.route_groups[0].default_fallbacks = vec![member("large")];
-    cfg.route_groups[0].rules[0].fallback_members = vec![member("third")];
+    cfg.route_groups[0].hard_rules[0].fallback_members = vec![member("third")];
     let store = affinity();
     let key = AffinityKey::ResponseId("bound-fallback-test".into());
     store.record(
@@ -1259,7 +1250,7 @@ fn fallback_config_validation_rejects_outside_duplicate_self_and_over_limit_even
             let mut cfg = config();
             assert!(!cfg.route_groups[0].allow_member_fallback);
             if use_rule {
-                cfg.route_groups[0].rules[0].fallback_members = fallbacks;
+                cfg.route_groups[0].hard_rules[0].fallback_members = fallbacks;
             } else {
                 cfg.route_groups[0].default_fallbacks = fallbacks;
             }
@@ -1268,7 +1259,7 @@ fn fallback_config_validation_rejects_outside_duplicate_self_and_over_limit_even
     }
     let mut cfg = config();
     cfg.route_groups[0].default_fallbacks = vec![member("third"), member("large")];
-    cfg.route_groups[0].rules[0].fallback_members = vec![member("third")];
+    cfg.route_groups[0].hard_rules[0].fallback_members = vec![member("third")];
     cfg.route_groups[0].allow_member_fallback = true;
     let serialized = cfg.to_toml_string().unwrap();
     assert_eq!(Config::from_toml_str(&serialized).unwrap(), cfg);

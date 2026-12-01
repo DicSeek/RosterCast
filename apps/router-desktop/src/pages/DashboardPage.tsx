@@ -391,7 +391,7 @@ export function DashboardPage({
         </div>
 
         {previewGroup && <div className="mt-3 rounded-lg bg-blue-50 p-3 text-xs text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
-          试测目标组：<strong>{previewGroup.name}（route/{previewGroup.id}）</strong> · {previewGroup.members.length} 个成员 · {previewGroup.rules.length} 条规则{previewGroup.enabled ? "" : " · 已禁用"}
+          试测目标组：<strong>{previewGroup.name}（route/{previewGroup.id}）</strong> · {previewGroup.members.length} 个成员 · {previewGroup.roles?.length ?? 0} 个职责 · {previewGroup.hard_rules?.length ?? 0} 条硬规则{previewGroup.enabled ? "" : " · 已禁用"}
           <p className="mt-1">{previewGroup.description}</p>
           {previewGroup.classifier?.enabled && <p className="mt-1">运行时已启用 LLM 分类器；此处只预演确定性规则，不发外网请求，实际 LLM 分流可能不同。</p>}
         </div>}
@@ -476,7 +476,7 @@ export function DashboardPage({
             ) : preview.ok ? (
               <div className="space-y-2 text-xs">
                 {preview.route_group && <div>命中组：<strong>{groups.find((group) => group.id === preview.route_group)?.name ?? preview.route_group}</strong> <code>route/{preview.route_group}</code></div>}
-                {preview.matched_rule && <div>命中规则：<strong>{groups.find((group) => group.id === preview.route_group)?.rules.find((rule) => rule.id === preview.matched_rule)?.name ?? preview.matched_rule}</strong> <code>{preview.matched_rule}</code></div>}
+                {preview.matched_rule && <div>命中规则：<strong>{groups.find((group) => group.id === preview.route_group)?.hard_rules?.find((rule) => rule.id === preview.matched_rule)?.name ?? preview.matched_rule}</strong> <code>{preview.matched_rule}</code></div>}
                 {preview.classifier_notice && <p className="text-amber-700 dark:text-amber-300">{preview.classifier_notice}</p>}
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">命中档位</span>

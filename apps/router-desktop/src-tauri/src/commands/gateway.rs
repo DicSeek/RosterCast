@@ -83,17 +83,7 @@ pub async fn preview_route_decision(
     }
 }
 
-// All four commands return inert values. No persist/reload/start/affinity writes.
-#[tauri::command]
-pub fn build_hybrid_migration_draft(
-    state: State<'_, DesktopState>,
-    legacy_group: router_core::config::RouteGroup,
-    candidate_config: Option<router_core::config::Config>,
-) -> router_core::routing::drafts::MigrationDraftOutcome {
-    let config = candidate_config.unwrap_or_else(|| state.controller.config_snapshot());
-    router_core::routing::drafts::build_hybrid_migration_draft(&config, &legacy_group)
-}
-
+// Returns inert regression check values. No persist/reload/start/affinity writes.
 fn validate_preview_group(
     config: &router_core::config::Config,
     group: &router_core::config::RouteGroup,
@@ -105,29 +95,6 @@ fn validate_preview_group(
         .validate_structure()
         .map(|_| ())
         .map_err(|_| "组草案未通过结构校验（不回显规则/样例正文）".into())
-}
-
-#[tauri::command]
-pub fn replay_route_group_comparison(
-    state: State<'_, DesktopState>,
-    legacy_group: router_core::config::RouteGroup,
-    candidate_group: router_core::config::RouteGroup,
-    cases: Vec<PreviewRouteInput>,
-    candidate_config: Option<router_core::config::Config>,
-) -> Result<Vec<router_core::routing::drafts::ReplayComparisonItem>, String> {
-    let config = candidate_config.unwrap_or_else(|| state.controller.config_snapshot());
-    validate_preview_group(&config, &legacy_group)?;
-    validate_preview_group(&config, &candidate_group)?;
-    Ok(state
-        .controller
-        .replay_route_groups(&config, &legacy_group, &candidate_group, &cases))
-}
-
-#[tauri::command]
-pub fn rollback_route_group_to_legacy(
-    group: router_core::config::RouteGroup,
-) -> Result<router_core::config::RouteGroup, String> {
-    router_core::routing::drafts::rollback_group_to_legacy(&group)
 }
 
 #[tauri::command]

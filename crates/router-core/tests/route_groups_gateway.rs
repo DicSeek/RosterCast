@@ -255,10 +255,7 @@ upstream_state = true
     );
     let mut config = Config::from_toml_str(&text).unwrap();
     config.route_groups.push(RouteGroup {
-        strategy: Default::default(),
-        hard_rules: Vec::new(),
         roles: Vec::new(),
-        legacy_snapshot: None,
         id: "work".into(),
         name: "Work group".into(),
         description: "Offline integration fixture".into(),
@@ -269,7 +266,7 @@ upstream_state = true
             member("p", "third"),
             member("pmsg", "native"),
         ],
-        rules: vec![
+        hard_rules: vec![
             keyword_rule("affinity", "affinity", "p", "large"),
             RouteRule {
                 id: "tool-error".into(),
@@ -295,25 +292,20 @@ upstream_state = true
         default_fallbacks: Vec::new(),
         allow_member_fallback: false,
         on_no_match: RouteNoMatch::Default,
-        member_responsibilities: Vec::new(),
         classifier: None,
     });
     config.route_groups.push(RouteGroup {
-        strategy: Default::default(),
-        hard_rules: Vec::new(),
         roles: Vec::new(),
-        legacy_snapshot: None,
         id: "paused".into(),
         name: "Paused group".into(),
         description: String::new(),
         enabled: false,
         members: vec![member("p", "small"), member("p", "large")],
-        rules: Vec::new(),
+        hard_rules: Vec::new(),
         default_member: member("p", "small"),
         default_fallbacks: Vec::new(),
         allow_member_fallback: false,
         on_no_match: RouteNoMatch::Default,
-        member_responsibilities: Vec::new(),
         classifier: None,
     });
     config.validate_structure().unwrap();
@@ -406,7 +398,7 @@ async fn route_group_runs_over_all_three_ingress_endpoints_and_records_selection
     for (_, model, rule) in examples {
         let rows: Vec<_> = telemetry
             .iter()
-            .filter(|row| row.reason_code == format!("group:work:{rule}"))
+            .filter(|row| row.matched_rule.as_deref() == Some(rule))
             .collect();
         assert_eq!(
             rows.len(),
@@ -540,7 +532,7 @@ async fn route_group_affinity_precedes_a_later_matching_rule() {
     let telemetry = controller.telemetry().recent();
     let initial = telemetry
         .iter()
-        .find(|row| row.reason_code == "group:work:affinity")
+        .find(|row| row.matched_rule.as_deref() == Some("affinity"))
         .expect("the initial request selected the affinity rule");
     assert_eq!(initial.actual_model.as_deref(), Some("large"));
     assert_eq!(initial.route_group.as_deref(), Some("work"));
@@ -567,7 +559,7 @@ async fn affinity_bound_outside_the_group_is_rejected_before_upstream_dispatch()
     cfg.models.push(outside);
     cfg.route_groups.retain(|group| group.id == "work");
     cfg.route_groups[0].members = vec![member("p", "large"), member("pmsg", "native")];
-    cfg.route_groups[0].rules.clear();
+    cfg.route_groups[0].hard_rules.clear();
     cfg.route_groups[0].default_member = member("p", "large");
     cfg.validate_structure().unwrap();
     let (controller, gateway, _) = start(cfg).await;
@@ -655,7 +647,7 @@ async fn route_group_chat_sse_records_group_rule_and_actual_model() {
 
     let row = controller.telemetry().recent().pop().unwrap();
     assert_eq!(row.status, "completed");
-    assert_eq!(row.reason_code, "group:work:debug");
+    assert_eq!(row.reason_code, "group:work:hard_rule_matched");
     assert_eq!(row.route_group.as_deref(), Some("work"));
     assert_eq!(row.matched_rule.as_deref(), Some("debug"));
     assert_eq!(row.actual_model.as_deref(), Some("large"));
@@ -673,7 +665,7 @@ async fn route_group_errors_are_strict_and_never_request_an_alternate_member() {
         .unwrap()
         .capabilities
         .images = false;
-    cfg.route_groups[0].rules.insert(
+    cfg.route_groups[0].hard_rules.insert(
         0,
         RouteRule {
             id: "images".into(),
@@ -769,14 +761,13 @@ async fn budget_rejection_is_returned_for_the_selected_member_without_fallback()
         body_for("/v1/responses", "ordinary default task"),
     )
     .await;
-    assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{error}");
-    assert_eq!(error["error"]["code"], "budget_limit");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    assert_eq!(error["error"]["code"], "no_qualified_candidate");
     assert!(mock.calls.lock().unwrap().is_empty());
     let row = controller.telemetry().recent().pop().unwrap();
     assert_eq!(row.status, "rejected");
-    assert_eq!(row.error_code.as_deref(), Some("budget_limit"));
+    assert_eq!(row.error_code.as_deref(), Some("no_qualified_candidate"));
     assert_eq!(row.route_group.as_deref(), Some("work"));
-    assert_eq!(row.matched_rule.as_deref(), Some("default"));
     assert_eq!(row.actual_model, None);
     controller.stop().await.unwrap();
 }
@@ -797,7 +788,7 @@ async fn connect_failure_does_not_switch_to_another_group_member() {
     dead_model.id = "unreachable".into();
     cfg.models.push(dead_model);
     cfg.route_groups[0].members = vec![member("dead", "unreachable"), member("p", "large")];
-    cfg.route_groups[0].rules.clear();
+    cfg.route_groups[0].hard_rules.clear();
     cfg.route_groups[0].default_member = member("dead", "unreachable");
     cfg.validate_structure().unwrap();
     let (controller, gateway, _) = start(cfg).await;
@@ -814,7 +805,7 @@ async fn connect_failure_does_not_switch_to_another_group_member() {
     assert!(mock.calls.lock().unwrap().is_empty());
     let row = controller.telemetry().recent().pop().unwrap();
     assert_eq!(row.actual_model.as_deref(), Some("unreachable"));
-    assert_eq!(row.reason_code, "group:work:default");
+    assert_eq!(row.reason_code, "group:work:unrecognized_default");
     controller.stop().await.unwrap();
 }
 
@@ -838,7 +829,7 @@ async fn upstream_429_is_not_retried_on_another_group_member() {
     }
     let row = controller.telemetry().recent().pop().unwrap();
     assert_eq!(row.actual_model.as_deref(), Some("third"));
-    assert_eq!(row.reason_code, "group:work:translate");
+    assert_eq!(row.reason_code, "group:work:hard_rule_matched");
     assert_eq!(row.route_group.as_deref(), Some("work"));
     assert_eq!(row.matched_rule.as_deref(), Some("translate"));
     assert_eq!(row.status, "upstream_error_status");
@@ -867,7 +858,7 @@ async fn upstream_5xx_is_not_retried_on_another_group_member() {
     }
     let row = controller.telemetry().recent().pop().unwrap();
     assert_eq!(row.actual_model.as_deref(), Some("third"));
-    assert_eq!(row.reason_code, "group:work:translate");
+    assert_eq!(row.reason_code, "group:work:hard_rule_matched");
     assert_eq!(row.route_group.as_deref(), Some("work"));
     assert_eq!(row.matched_rule.as_deref(), Some("translate"));
     assert_eq!(row.status, "upstream_error_status");
@@ -1172,7 +1163,7 @@ async fn enabled_connect_unaccepted_fallback_works_on_three_ingresses_and_sse() 
                 .push(member("dead", "unreachable"));
             let mut selected = keyword_rule("fallback", "ordinary", "dead", "unreachable");
             selected.fallback_members = vec![member("p", "large"), member("p", "third")];
-            cfg.route_groups[0].rules = vec![selected];
+            cfg.route_groups[0].hard_rules = vec![selected];
             cfg.route_groups[0].allow_member_fallback = true;
             // Persist/reopen only a temporary config; the restored chain is used.
             let temp = TempConfigDir::new();
@@ -1193,7 +1184,7 @@ async fn enabled_connect_unaccepted_fallback_works_on_three_ingresses_and_sse() 
             assert_eq!(response.status(), StatusCode::OK, "{path} stream={stream}");
             assert_eq!(
                 response.headers()["x-router-reason"],
-                "group:work:fallback:fallback"
+                "group:work:hard_rule_matched:fallback"
             );
             let text = response.text().await.unwrap();
             assert!(
@@ -1210,7 +1201,7 @@ async fn enabled_connect_unaccepted_fallback_works_on_three_ingresses_and_sse() 
             let row = controller.telemetry().recent().pop().unwrap();
             assert_eq!(row.actual_model.as_deref(), Some("large"));
             assert_eq!(row.attempts, 2);
-            assert_eq!(row.reason_code, "group:work:fallback:fallback");
+            assert_eq!(row.reason_code, "group:work:hard_rule_matched:fallback");
             assert_eq!(row.matched_rule.as_deref(), Some("fallback"));
             assert_eq!(row.route_group.as_deref(), Some("work"));
             assert_eq!(row.target_tier, Some(router_core::config::Tier::Flagship));
@@ -1231,7 +1222,7 @@ async fn enabled_fallback_never_retries_http_429_500_or_accepted_stream_interrup
             *mock.status.lock().unwrap() = upstream_status;
             *mock.truncate_stream.lock().unwrap() = truncated;
             let mut cfg = config(upstream);
-            cfg.route_groups[0].rules.clear();
+            cfg.route_groups[0].hard_rules.clear();
             cfg.route_groups[0].allow_member_fallback = true;
             cfg.route_groups[0].default_fallbacks =
                 vec![member("p", "large"), member("p", "third")];
@@ -1264,7 +1255,7 @@ async fn enabled_fallback_never_retries_http_429_500_or_accepted_stream_interrup
             assert_eq!(calls[0].model, "small");
             let row = controller.telemetry().recent().pop().unwrap();
             assert_eq!(row.attempts, 1);
-            assert_eq!(row.reason_code, "group:work:default");
+            assert_eq!(row.reason_code, "group:work:unrecognized_default");
             assert_eq!(row.matched_rule.as_deref(), Some("default"));
             if truncated {
                 assert_ne!(row.status, "completed");
@@ -1278,7 +1269,7 @@ async fn enabled_fallback_never_retries_http_429_500_or_accepted_stream_interrup
 async fn enabled_preflight_fallback_routes_only_the_first_qualified_member() {
     let (upstream, mock) = spawn_mock().await;
     let mut cfg = config(upstream);
-    cfg.route_groups[0].rules.clear();
+    cfg.route_groups[0].hard_rules.clear();
     cfg.route_groups[0].allow_member_fallback = true;
     cfg.route_groups[0].default_fallbacks = vec![member("p", "third"), member("p", "large")];
     cfg.models[0].capabilities.images = false;
@@ -1298,7 +1289,7 @@ async fn enabled_preflight_fallback_routes_only_the_first_qualified_member() {
     assert_eq!(mock.calls.lock().unwrap()[0].model, "third");
     let row = controller.telemetry().recent().pop().unwrap();
     assert_eq!(row.attempts, 1);
-    assert_eq!(row.reason_code, "group:work:default:fallback");
+    assert_eq!(row.reason_code, "group:work:unrecognized_default:fallback");
     assert_eq!(row.matched_rule.as_deref(), Some("default"));
     controller.stop().await.unwrap();
 }

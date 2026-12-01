@@ -149,24 +149,6 @@ impl GatewayController {
         self.preview_route_with_config(&self.config_snapshot(), input)
     }
 
-    /// Local-only comparison; reads the binding store but never mutates runtime state.
-    pub fn replay_route_groups(
-        &self,
-        config: &Config,
-        legacy: &crate::config::RouteGroup,
-        candidate: &crate::config::RouteGroup,
-        cases: &[PreviewRouteInput],
-    ) -> Vec<crate::routing::drafts::ReplayComparisonItem> {
-        let affinity = self
-            .affinity
-            .read()
-            .expect("affinity lock poisoned")
-            .clone();
-        crate::routing::drafts::replay_route_group_comparison(
-            config, &affinity, legacy, candidate, cases,
-        )
-    }
-
     pub fn check_route_group_examples(
         &self,
         config: &Config,

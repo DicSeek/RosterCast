@@ -351,7 +351,7 @@ mod tests {
             .collect();
         serde_json::from_value(json!({
             "id": id, "name": "工作组", "description": "按规则路由", "enabled": enabled,
-            "members": members, "rules": [], "default_member": members[0],
+            "members": members, "default_member": members[0],
             "on_no_match": "default"
         }))
         .unwrap()

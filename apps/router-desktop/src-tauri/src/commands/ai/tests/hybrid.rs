@@ -1,13 +1,10 @@
 use super::*;
 use router_core::config::{
-    ClassifierFallback, ClassifierMode, LegacyRouteGroupSnapshot, RoleLocalEvidence,
-    RouteClassifierConfig, RouteGroupStrategy, RouteRoleConfig,
+    ClassifierFallback, RoleLocalEvidence, RouteClassifierConfig, RouteRoleConfig,
 };
 
 fn hybrid_request(config: &Config, model: usize) -> AiRouteDraftRequest {
-    let mut req = request(config, model);
-    req.current_group.strategy = RouteGroupStrategy::HybridV1;
-    req
+    request(config, model)
 }
 
 #[tokio::test]
@@ -231,28 +228,23 @@ async fn hybrid_invalid_existing_structure_is_rejected_before_secret_lookup() {
 }
 
 #[tokio::test]
-async fn hybrid_draft_preserves_classifier_consent_snapshot_and_fallback_switch() {
+async fn hybrid_draft_preserves_classifier_consent_and_fallback_switch() {
     let (cfg, secrets, mock) = fixture("mock-ai-normal").await;
     let mut req = hybrid_request(&cfg, cfg.models.len() - 1);
-    req.current_group.classifier = Some(RouteClassifierConfig {
+    let classifier = Some(RouteClassifierConfig {
         enabled: false,
         model: req.members[1].clone(),
-        mode: ClassifierMode::BeforeRules,
         timeout_ms: 2500,
         max_input_chars: 1200,
         on_error: ClassifierFallback::Reject,
         include_member_responsibilities: false,
     });
+    req.current_group.classifier = classifier.clone();
     req.current_group.allow_member_fallback = true;
-    let mut legacy = req.current_group.clone();
-    legacy.strategy = RouteGroupStrategy::Legacy;
-    let snapshot = Some(Box::new(LegacyRouteGroupSnapshot::from(&legacy)));
-    req.current_group.legacy_snapshot = snapshot.clone();
     let generated = generate_route_group_draft_with_config(&cfg, &secrets, req)
         .await
         .unwrap();
-    assert_eq!(generated.group.classifier, legacy.classifier);
-    assert_eq!(generated.group.legacy_snapshot, snapshot);
+    assert_eq!(generated.group.classifier, classifier);
     assert!(generated.group.allow_member_fallback);
     mock.stop().await;
 }

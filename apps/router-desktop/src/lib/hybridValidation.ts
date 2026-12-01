@@ -23,12 +23,10 @@ function disjoint(a: RouteCondition, b: RouteCondition): boolean {
     && Math.max(a.min ?? 0, b.min ?? 0) > Math.min(a.max ?? Infinity, b.max ?? Infinity);
 }
 
-/** Complements legacy validation with exactly the active hybrid constraints in Rust.
- * Inert legacy_snapshot and inactive roles/hard_rules are deliberately not validated.
+/** Validates route group hard_rules and roles against the Rust constraints.
  * URL/security/global-config validation remains authoritative in validate_config IPC.
  */
 export function validateHybridGroup(group: RouteGroup): string | null {
-  if (group.strategy !== "hybrid_v1") return null;
   const members = new Set(group.members.map(key));
   const fallbacksError = (primary: RouteMember, list: RouteMember[] = []) => {
     if (list.length > 8) return "每条备选列表最多 8 个成员";

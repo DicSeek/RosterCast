@@ -1,7 +1,5 @@
 use super::*;
-use router_core::config::{
-    RoleBuiltinTemplate, RoleLocalEvidence, RouteGroupStrategy, RouteRoleConfig,
-};
+use router_core::config::{RoleBuiltinTemplate, RoleLocalEvidence, RouteRoleConfig};
 
 fn role(id: &str, target: RouteMember, template: RoleBuiltinTemplate) -> RouteRoleConfig {
     RouteRoleConfig {
@@ -21,9 +19,7 @@ fn role(id: &str, target: RouteMember, template: RoleBuiltinTemplate) -> RouteRo
 fn hybrid_config(address: SocketAddr, protocol: Protocol) -> Config {
     let mut cfg = config(address, protocol);
     let group = &mut cfg.route_groups[0];
-    group.strategy = RouteGroupStrategy::HybridV1;
-    group.rules.clear();
-    group.member_responsibilities.clear();
+    group.hard_rules.clear();
     group.roles = vec![
         role(
             "engineering",
@@ -41,7 +37,6 @@ fn hybrid_config(address: SocketAddr, protocol: Protocol) -> Config {
             RoleBuiltinTemplate::GeneralLight,
         ),
     ];
-    group.classifier.as_mut().unwrap().mode = ClassifierMode::BeforeRules;
     cfg.validate_structure().unwrap();
     cfg
 }

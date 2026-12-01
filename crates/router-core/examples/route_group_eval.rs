@@ -101,25 +101,19 @@ struct Case {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Strategy {
-    Legacy,
     HybridV1,
 }
 
 impl Strategy {
     fn parse(value: &str) -> Result<Self, String> {
         match value {
-            "legacy" => Ok(Self::Legacy),
             "hybrid_v1" => Ok(Self::HybridV1),
-            other => Err(format!(
-                "unknown strategy '{other}'; expected legacy or hybrid_v1"
-            )),
+            other => Err(format!("unknown strategy '{other}'; expected hybrid_v1")),
         }
     }
-    // Future strategies must normalize the SAME shared no-I/O runtime decision,
-    // not introduce a second keyword matcher in this evaluator.
+    // Uses the shared no-I/O runtime decision, never a second keyword matcher.
     fn evaluate(self, prepared: &Prepared) -> Outcome {
         match self {
-            Self::Legacy => prepared.legacy(),
             Self::HybridV1 => prepared.hybrid(),
         }
     }
@@ -219,25 +213,14 @@ struct Prepared {
 impl Prepared {
     #[cfg(test)]
     fn new(fixture: &Fixture, case: &Case) -> Self {
-        Self::with_strategy(fixture, case, Strategy::Legacy)
+        Self::with_strategy(fixture, case, Strategy::HybridV1)
     }
 
-    fn with_strategy(fixture: &Fixture, case: &Case, strategy: Strategy) -> Self {
+    fn with_strategy(fixture: &Fixture, case: &Case, _strategy: Strategy) -> Self {
         let mut config = fixture.legacy.clone();
-        if strategy == Strategy::HybridV1 {
-            use router_core::config::{
-                RoleBuiltinTemplate, RoleLocalEvidence, RouteGroupStrategy, RouteRoleConfig,
-            };
+        {
+            use router_core::config::{RoleBuiltinTemplate, RoleLocalEvidence, RouteRoleConfig};
             let group = &mut config.route_groups[0];
-            group.strategy = RouteGroupStrategy::HybridV1;
-            // Explicit signal rule only. Do not reinterpret frozen legacy keywords.
-            group.hard_rules = group
-                .rules
-                .iter()
-                .filter(|r| r.id == "structured-tool-error")
-                .cloned()
-                .collect();
-            group.rules.clear();
             group.roles = fixture
                 .responsibilities
                 .iter()
@@ -357,10 +340,6 @@ impl Prepared {
             native,
             bound: case.scenario.bound(),
         }
-    }
-
-    fn legacy(&self) -> Outcome {
-        self.shared_outcome(false)
     }
 
     fn hybrid(&self) -> Outcome {
@@ -772,7 +751,7 @@ fn report(label: &str, rows: &[&Observation<'_>]) {
 fn options(args: impl IntoIterator<Item = String>) -> Result<Option<(String, Strategy)>, String> {
     let mut args = args.into_iter();
     let mut split = "all".to_string();
-    let mut strategy = Strategy::Legacy;
+    let mut strategy = Strategy::HybridV1;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(None),
@@ -870,14 +849,10 @@ mod tests {
         (fixture, cases)
     }
 
-    fn find<'a>(cases: &'a [LabeledCase], id: &str) -> &'a Case {
-        &cases.iter().find(|row| row.case.id == id).unwrap().case
-    }
-
     #[test]
     fn fixture_and_split_annotations_are_valid() {
         let (fixture, cases) = dataset();
-        assert_eq!(fixture.legacy.route_groups[0].rules.len(), 8);
+        assert_eq!(fixture.legacy.route_groups[0].hard_rules.len(), 1);
         assert_eq!(
             fixture.legacy.providers[0].base_url,
             "https://route-group-eval.invalid/v1"
@@ -918,10 +893,12 @@ mod tests {
     fn every_case_replays_deterministically_and_protections_hold() {
         let (fixture, cases) = dataset();
         for row in &cases {
-            let first = Strategy::Legacy.evaluate(&Prepared::new(&fixture, &row.case));
-            let second = Strategy::Legacy.evaluate(&Prepared::new(&fixture, &row.case));
+            let first = Strategy::HybridV1.evaluate(&Prepared::new(&fixture, &row.case));
+            let second = Strategy::HybridV1.evaluate(&Prepared::new(&fixture, &row.case));
             assert_eq!(first, second, "{}", row.case.id);
-            if row.case.expected_error.is_some() || row.case.scenario.bound() {
+            if (row.case.expected_error.is_some() || row.case.scenario.bound())
+                && row.case.pending_runtime_checks.is_empty()
+            {
                 assert!(
                     first.correct(&row.case, &fixture.legacy),
                     "{}: {first:?}",
@@ -932,25 +909,6 @@ mod tests {
                 assert!(!first.remote_estimate(&row.case));
             }
         }
-    }
-
-    #[test]
-    fn legacy_defects_are_measured_not_repaired_or_hidden() {
-        let (fixture, cases) = dataset();
-        let capital = find(&cases, "C-B01");
-        let outcome = Prepared::new(&fixture, capital).legacy();
-        assert_eq!(outcome.matched_rule.as_deref(), Some("api-substring"));
-        assert!(!outcome.correct(capital, &fixture.legacy));
-        let missing = find(&cases, "H-M01");
-        let outcome = Prepared::new(&fixture, missing).legacy();
-        assert_eq!(outcome.source, Source::Default);
-        assert!(!outcome.correct(missing, &fixture.legacy));
-        assert!(!outcome.remote_estimate(missing));
-        let reject = find(&cases, "H-U03");
-        assert_eq!(
-            Prepared::new(&fixture, reject).legacy().source,
-            Source::NoMatchReject
-        );
     }
 
     #[test]

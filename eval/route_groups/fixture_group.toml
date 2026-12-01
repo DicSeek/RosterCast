@@ -94,63 +94,13 @@ on_no_match = "default"
 [legacy.route_groups.classifier]
 enabled = false
 model = { provider = "offline", id = "gpt" }
-mode = "after_rules"
 timeout_ms = 3000
 max_input_chars = 2000
 on_error = "reject"
 
-[[legacy.route_groups.rules]]
+[[legacy.route_groups.hard_rules]]
 id = "structured-tool-error"
 name = "Structured output AND tool error"
 match_mode = "all"
 conditions = [{ type = "structured_output" }, { type = "tool_error" }]
 target = { provider = "offline", id = "gpt" }
-
-[[legacy.route_groups.rules]]
-id = "api-substring"
-name = "API substring (known boundary defect)"
-match_mode = "any"
-conditions = [{ type = "keywords", keywords = ["API", "接口"] }]
-target = { provider = "offline", id = "gpt" }
-
-[[legacy.route_groups.rules]]
-id = "backend-substring"
-name = "Backend vocabulary (includes background and negated words)"
-match_mode = "any"
-conditions = [{ type = "keywords", keywords = ["数据库", "database", "代码", "code", "脚本", "script", "爬虫", "crawler", "后端", "backend", "debug", "deadlock"] }]
-target = { provider = "offline", id = "gpt" }
-
-[[legacy.route_groups.rules]]
-id = "research-substring"
-name = "Research vocabulary"
-match_mode = "any"
-conditions = [{ type = "keywords", keywords = ["研究", "research", "证据", "evidence"] }]
-target = { provider = "offline", id = "gpt" }
-
-[[legacy.route_groups.rules]]
-id = "writing-substring"
-name = "Writing vocabulary"
-match_mode = "any"
-conditions = [{ type = "keywords", keywords = ["写", "write", "rewrite", "润色", "polish", "改写"] }]
-target = { provider = "offline", id = "gemini" }
-
-[[legacy.route_groups.rules]]
-id = "transform-substring"
-name = "Translation and summary vocabulary"
-match_mode = "any"
-conditions = [{ type = "keywords", keywords = ["翻译", "translate", "总结", "summarize", "摘要", "summary"] }]
-target = { provider = "offline", id = "gemini" }
-
-[[legacy.route_groups.rules]]
-id = "images"
-name = "Image signal"
-match_mode = "any"
-conditions = [{ type = "has_images" }]
-target = { provider = "offline", id = "gemini" }
-
-[[legacy.route_groups.rules]]
-id = "fast-substring"
-name = "Quick and greeting vocabulary (not a new-policy hard rule)"
-match_mode = "any"
-conditions = [{ type = "keywords", keywords = ["快", "quick", "hello", "你好"] }]
-target = { provider = "offline", id = "deepseek" }

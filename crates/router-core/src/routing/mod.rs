@@ -2,6 +2,7 @@ pub mod classifier;
 pub mod difficulty;
 pub mod drafts;
 pub mod hybrid;
+pub(crate) mod lexicon;
 pub mod selector;
 
 use std::fmt;

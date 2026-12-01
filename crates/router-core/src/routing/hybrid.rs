@@ -8,8 +8,8 @@ use std::ops::Range;
 
 use crate::config::{
     DifficultyPolicy, RoleActionObjectPattern, RoleBuiltinTemplate, RoleLocalEvidence,
-    RouteCondition, RouteDifficulty, RouteGroup, RouteGroupStrategy, RouteMatchMode, RouteMember,
-    RouteRoleConfig, RouteRule, Tier,
+    RouteCondition, RouteDifficulty, RouteGroup, RouteMatchMode, RouteMember, RouteRoleConfig,
+    RouteRule, Tier,
 };
 use crate::routing::difficulty::{
     assess_difficulty_with_policy, contains_complex_signal, contains_trouble_signal,
@@ -78,7 +78,6 @@ pub enum HybridUndecidedReason {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HybridRejectionReason {
-    WrongStrategy,
     GroupDisabled,
     BindingInvalid,
     BudgetUnestimable,
@@ -196,14 +195,6 @@ pub fn decide_hybrid_local(
     checks: &HybridPreflight,
 ) -> HybridLocalOutcome {
     let protection = HybridDecisionMeta::new(HybridStage::Protection);
-    if group.strategy != RouteGroupStrategy::HybridV1 {
-        return rejected(
-            HybridRejectionReason::WrongStrategy,
-            RouteErrorKind::NoQualifiedCandidate,
-            None,
-            protection,
-        );
-    }
     if !group.enabled {
         return rejected(
             HybridRejectionReason::GroupDisabled,
@@ -376,9 +367,6 @@ pub fn matching_hard_rule_ids(
     req: &RouteRequest,
     policy: DifficultyPolicy,
 ) -> Vec<String> {
-    if group.strategy != RouteGroupStrategy::HybridV1 {
-        return Vec::new();
-    }
     let tier = assess_difficulty_with_policy(&req.difficulty, policy).tier;
     let tool_error = tool_error(req, policy);
     group
@@ -984,105 +972,23 @@ fn pattern(actions: &[&str], objects: &[&str]) -> RoleActionObjectPattern {
 }
 
 fn add_builtin(evidence: &mut RoleLocalEvidence, template: RoleBuiltinTemplate) {
-    let (patterns, signals): (Vec<_>, &[&str]) = match template {
-        RoleBuiltinTemplate::EngineeringAnalysis => (
-            vec![
-                pattern(
-                    &[
-                        "写",
-                        "实现",
-                        "开发",
-                        "编写",
-                        "构建",
-                        "write",
-                        "implement",
-                        "build",
-                        "develop",
-                    ],
-                    &[
-                        "代码",
-                        "脚本",
-                        "爬虫",
-                        "code",
-                        "script",
-                        "crawler",
-                        "migration script",
-                    ],
-                ),
-                pattern(
-                    &[
-                        "排查",
-                        "诊断",
-                        "定位",
-                        "查一下",
-                        "分析",
-                        "调查",
-                        "debug",
-                        "diagnose",
-                        "investigate",
-                        "analyze",
-                        "analyse",
-                    ],
-                    &[
-                        "死锁",
-                        "故障",
-                        "报错",
-                        "根因",
-                        "内存泄漏",
-                        "deadlock",
-                        "failure",
-                        "bug",
-                        "root cause",
-                        "memory leak",
-                    ],
-                ),
-                pattern(
-                    &[
-                        "比较", "评估", "分析", "compare", "evaluate", "analyze", "analyse",
-                    ],
-                    &[
-                        "研究证据",
-                        "研究结论",
-                        "实验结果",
-                        "research evidence",
-                        "study findings",
-                        "experimental results",
-                    ],
-                ),
-            ],
-            &["数据库", "database", "backend", "后端", "rust", "python"],
-        ),
-        RoleBuiltinTemplate::WritingTranslation => (
-            vec![
-                pattern(
-                    &["写", "来", "创作", "撰写", "write", "compose", "draft"],
-                    &[
-                        "诗",
-                        "俳句",
-                        "邮件",
-                        "通知",
-                        "文案",
-                        "文章",
-                        "poem",
-                        "haiku",
-                        "email",
-                        "notice",
-                        "marketing copy",
-                        "article",
-                    ],
-                ),
-                pattern(
-                    &["改写", "润色", "rewrite", "polish", "proofread"],
-                    &[
-                        "邮件", "通知", "文案", "文章", "email", "notice", "copy", "article",
-                    ],
-                ),
-            ],
-            &["押韵", "礼貌", "rhyme", "polite"],
-        ),
-        RoleBuiltinTemplate::GeneralLight => (Vec::new(), &[]),
+    use crate::routing::lexicon::{
+        ENGINEERING_ROLE_PATTERNS, ENGINEERING_ROLE_SIGNALS, WRITING_ROLE_PATTERNS,
+        WRITING_ROLE_SIGNALS,
     };
-    evidence.action_object_patterns.extend(patterns);
+    let (raw_patterns, signals): (&[crate::routing::lexicon::BuiltinRolePattern], &[&str]) =
+        match template {
+            RoleBuiltinTemplate::EngineeringAnalysis => {
+                (ENGINEERING_ROLE_PATTERNS, ENGINEERING_ROLE_SIGNALS)
+            }
+            RoleBuiltinTemplate::WritingTranslation => {
+                (WRITING_ROLE_PATTERNS, WRITING_ROLE_SIGNALS)
+            }
+            RoleBuiltinTemplate::GeneralLight => (&[], &[]),
+        };
+    evidence
+        .action_object_patterns
+        .extend(raw_patterns.iter().map(|p| pattern(p.actions, p.objects)));
     evidence
         .independent_signals
         .extend(signals.iter().map(|s| (*s).to_owned()));
@@ -1228,8 +1134,6 @@ mod tests {
             description: String::new(),
             enabled: true,
             members: vec![member("engineering"), member("writing"), member("light")],
-            rules: Vec::new(),
-            strategy: RouteGroupStrategy::HybridV1,
             hard_rules: Vec::new(),
             roles: vec![
                 role(
@@ -1244,12 +1148,10 @@ mod tests {
                 ),
                 role("light", "light", RoleBuiltinTemplate::GeneralLight),
             ],
-            legacy_snapshot: None,
             default_member: member("light"),
             default_fallbacks: Vec::new(),
             allow_member_fallback: true,
             on_no_match: RouteNoMatch::Reject,
-            member_responsibilities: Vec::new(),
             classifier: None,
         }
     }

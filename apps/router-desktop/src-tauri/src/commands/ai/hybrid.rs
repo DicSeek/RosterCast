@@ -226,7 +226,7 @@ pub(super) fn prompt(request: &AiRouteDraftRequest, members: &[Value]) -> String
         "strategy":"hybrid_v1", "description":request.description,"members":members,
         "current_rules":{"hard_rules":g.hard_rules, "roles":g.roles,
             "default_member":initial_default(request), "default_fallbacks":g.default_fallbacks,"on_no_match":g.on_no_match},
-        "classifier_boundary":g.classifier.as_ref().map(|c| json!({"enabled":c.enabled,"mode":c.mode,
+        "classifier_boundary":g.classifier.as_ref().map(|c| json!({"enabled":c.enabled,
             "max_input_chars":c.max_input_chars,"timeout_ms":c.timeout_ms,"on_error":c.on_error}))
     });
     let schema = json!({

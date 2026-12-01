@@ -74,47 +74,25 @@ pub async fn select_runtime_route(
         requested_model
     };
     if let Some(group) = state.config.route_group_for_model(requested_model) {
-        if group.strategy == crate::config::RouteGroupStrategy::HybridV1 {
-            use crate::routing::classifier::hybrid::{
-                classify_hybrid, ClassifierGate, RemoteOutcome,
-            };
-            use crate::routing::selector::groups::hybrid::{
-                finish_hybrid, hybrid_gate, prepare_hybrid,
-            };
-            let prepared = prepare_hybrid(&state.config, &state.affinity, req, group, protocols);
-            let remote = match hybrid_gate(&state.config, group, &prepared) {
-                ClassifierGate::Skipped(reason) => RemoteOutcome::skipped(reason),
-                ClassifierGate::Ready(request) => {
-                    classify_hybrid(
-                        &state.config,
-                        &state.secrets,
-                        &state.upstream,
-                        group,
-                        request,
-                    )
-                    .await
-                }
-            };
-            return finish_hybrid(&state.config, group, protocols, &prepared, remote);
-        }
-        let classification = crate::routing::classifier::classify_for_route_group(
-            &state.config,
-            &state.secrets,
-            &state.upstream,
-            group,
-            req,
-            &state.affinity,
-            protocols,
-        )
-        .await?;
-        return selector::groups::select_group_with_classification(
-            &state.config,
-            &state.affinity,
-            req,
-            group,
-            protocols,
-            &classification,
-        );
+        use crate::routing::classifier::hybrid::{classify_hybrid, ClassifierGate, RemoteOutcome};
+        use crate::routing::selector::groups::hybrid::{
+            finish_hybrid, hybrid_gate, prepare_hybrid,
+        };
+        let prepared = prepare_hybrid(&state.config, &state.affinity, req, group, protocols);
+        let remote = match hybrid_gate(&state.config, group, &prepared) {
+            ClassifierGate::Skipped(reason) => RemoteOutcome::skipped(reason),
+            ClassifierGate::Ready(request) => {
+                classify_hybrid(
+                    &state.config,
+                    &state.secrets,
+                    &state.upstream,
+                    group,
+                    request,
+                )
+                .await
+            }
+        };
+        return finish_hybrid(&state.config, group, protocols, &prepared, remote);
     }
     match inbound {
         PreviewInbound::Responses => selector::select_route_plan_for_model(

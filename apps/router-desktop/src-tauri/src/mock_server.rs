@@ -538,89 +538,68 @@ async fn mock_ai_draft(payload: &Value, protocol: Protocol) -> Option<Response> 
     if model.ends_with("timeout") {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    let target = if input["description"]
+    let role = |id: &str, index: usize, template: &str, positive: &str, negative: &str| {
+        json!({
+            "id":id, "name":id,"target":member(index),"evidence":{"builtin_template":template},
+            "positive_examples":[positive],"negative_examples":[negative]
+        })
+    };
+    let mut draft = json!({
+        "hard_rules":[], "roles":[
+            role("engineering",0,"engineering_analysis","写数据库迁移脚本","写关于数据库的诗"),
+            role("writing",1,"writing_translation","写关于数据库的诗","写数据库迁移脚本")
+        ],
+        "default_member":member(0),"on_no_match":"reject",
+        "warnings":["MOCK_WARNING_PRESERVED"]
+    });
+    if input["description"]
         .as_str()
         .unwrap_or("")
         .contains("改给 B")
     {
-        member(1)
-    } else {
-        member(0)
-    };
-    let mut draft = json!({
-        "rules":[{"id":"translation","name":"翻译任务","match_mode":"any",
-            "conditions":[{"type":"keywords","keywords":["翻译","translate"]}],"target":target}],
-        "default_member":member(0),"on_no_match":"default",
-        "member_responsibilities":members.iter().enumerate().map(|(i, _)| json!({
-            "member":member(i),"responsibility":if i == 0 {"处理常规任务"} else {"处理复杂任务"}
-        })).collect::<Vec<_>>()
-    });
-    if model.ends_with("fabricated") {
-        draft["rules"]
-            .as_array_mut()?
-            .push(json!({"id":"fabricated","name":"编造规则",
-            "match_mode":"any","conditions":[{"type":"has_images"}],
-            "target":{"provider":"invented-provider","id":"invented-model"}}));
-        draft["member_responsibilities"].as_array_mut()?.push(json!({
-            "member":{"provider":"invented-provider","id":"invented-model"},"responsibility":"编造职责"}));
+        draft["roles"][0]["target"] = member(1);
     }
-    if input["strategy"] == "hybrid_v1" {
-        let role = |id: &str, index: usize, template: &str, positive: &str, negative: &str| {
-            json!({
-                "id":id, "name":id,"target":member(index),"evidence":{"builtin_template":template},
-                "positive_examples":[positive],"negative_examples":[negative]
-            })
-        };
-        draft = json!({
-            "hard_rules":[], "roles":[
-                role("engineering",0,"engineering_analysis","写数据库迁移脚本","写关于数据库的诗"),
-                role("writing",1,"writing_translation","写关于数据库的诗","写数据库迁移脚本")
-            ],
-            "default_member":member(0),"on_no_match":"reject",
-            "warnings":["MOCK_WARNING_PRESERVED"]
-        });
-        if model.ends_with("fabricated") {
-            draft["hard_rules"] = json!([{"id":"invented","name":"invented","match_mode":"any",
-                "conditions":[{"type":"has_images"}],"target":{"provider":"invented","id":"invented"}}]);
-            let mut invented = draft["roles"][0].clone();
-            invented["id"] = json!("invented");
-            invented["target"] = json!({"provider":"invented","id":"invented"});
-            draft["roles"].as_array_mut()?.push(invented);
-            let fabricated = json!({"provider":"invented","id":"invented"});
-            draft["default_member"] = fabricated.clone();
+    if model.ends_with("fabricated") {
+        draft["hard_rules"] = json!([{"id":"invented","name":"invented","match_mode":"any",
+            "conditions":[{"type":"has_images"}],"target":{"provider":"invented","id":"invented"}}]);
+        let mut invented = draft["roles"][0].clone();
+        invented["id"] = json!("invented");
+        invented["target"] = json!({"provider":"invented","id":"invented"});
+        draft["roles"].as_array_mut()?.push(invented);
+        let fabricated = json!({"provider":"invented","id":"invented"});
+        draft["default_member"] = fabricated.clone();
+    }
+    if model.ends_with("fabricated-fallback") {
+        let fabricated = json!({"provider":"invented","id":"invented"});
+        draft["default_fallbacks"] = json!([fabricated.clone(), member(1)]);
+        draft["roles"][0]["fallback_members"] = json!([fabricated, member(1)]);
+    }
+    if model.ends_with("weak") {
+        draft["roles"][0]["evidence"] = json!({});
+        draft["roles"][0]["description"] = json!("判断特殊审美取向");
+    }
+    for (suffix, word) in [
+        ("broad-write", "写"),
+        ("broad-analysis", "分析"),
+        ("broad-fast", "快速"),
+    ] {
+        if model.ends_with(suffix) {
+            draft["hard_rules"] = json!([{"id":"broad","name":"broad","match_mode":"any",
+                "conditions":[{"type":"keywords","keywords":[word]}],"target":member(0)}]);
         }
-        if model.ends_with("fabricated-fallback") {
-            let fabricated = json!({"provider":"invented","id":"invented"});
-            draft["default_fallbacks"] = json!([fabricated.clone(), member(1)]);
-            draft["roles"][0]["fallback_members"] = json!([fabricated, member(1)]);
-        }
-        if model.ends_with("weak") {
-            draft["roles"][0]["evidence"] = json!({});
-            draft["roles"][0]["description"] = json!("判断特殊审美取向");
-        }
-        for (suffix, word) in [
-            ("broad-write", "写"),
-            ("broad-analysis", "分析"),
-            ("broad-fast", "快速"),
-        ] {
-            if model.ends_with(suffix) {
-                draft["hard_rules"] = json!([{"id":"broad","name":"broad","match_mode":"any",
-                    "conditions":[{"type":"keywords","keywords":[word]}],"target":member(0)}]);
-            }
-        }
-        if model.ends_with("difficulty") {
-            draft["hard_rules"] = json!(["simple","complex"].into_iter().map(|level| json!({
-                "id":level,"name":level,"match_mode":"any","conditions":[{"type":"difficulty","difficulty":level}],
-                "target":member(0)
-            })).collect::<Vec<_>>());
-        }
-        if model.ends_with("private-shape") {
-            draft["roles"][0]["id"] = input["description"].clone();
-            draft["roles"][0]["evidence"] = json!({"deliverables":["x".repeat(257)]});
-        }
-        if model.ends_with("private-json") {
-            draft[input["description"].as_str()?] = json!("private");
-        }
+    }
+    if model.ends_with("difficulty") {
+        draft["hard_rules"] = json!(["simple","complex"].into_iter().map(|level| json!({
+            "id":level,"name":level,"match_mode":"any","conditions":[{"type":"difficulty","difficulty":level}],
+            "target":member(0)
+        })).collect::<Vec<_>>());
+    }
+    if model.ends_with("private-shape") {
+        draft["roles"][0]["id"] = input["description"].clone();
+        draft["roles"][0]["evidence"] = json!({"deliverables":["x".repeat(257)]});
+    }
+    if model.ends_with("private-json") {
+        draft[input["description"].as_str()?] = json!("private");
     }
     let text = if model.ends_with("non-json") {
         "not JSON".into()

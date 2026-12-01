@@ -15,21 +15,13 @@ use reqwest::Client;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
-use router_core::affinity::{AffinityKey, AffinityStore, AffinityTarget};
 use router_core::config::{
-    ClassifierFallback, ClassifierMode, Config, MemberResponsibility, ModelAlias, Protocol,
-    RouteClassifierConfig, RouteCondition, RouteDifficulty, RouteGroup, RouteMatchMode,
-    RouteMember, RouteNoMatch, RouteRule, Tier,
+    ClassifierFallback, Config, Protocol, RouteClassifierConfig, RouteCondition, RouteDifficulty,
+    RouteGroup, RouteMatchMode, RouteMember, RouteNoMatch, RouteRule, Tier,
 };
 use router_core::controller::GatewayController;
-use router_core::routing::classifier::{classify_for_route_group, ClassifierDecision};
-use router_core::routing::selector::{preview_route_decision, select_route_plan_for_model};
-use router_core::routing::{
-    DifficultyInput, PreviewInbound, PreviewRouteInput, RequiredCapabilities, RouteRequest,
-    RuntimeModeOverride,
-};
+use router_core::routing::{PreviewInbound, PreviewRouteInput};
 use router_core::secrets::MapSecretProvider;
-use router_core::upstream::client::UpstreamClient;
 
 const TOKEN: &str = "CLASSIFIER_LOCAL_TEST_ONLY";
 const PROMPT: &str = "PRIVATE_LATEST_USER_SENTINEL";
@@ -69,6 +61,7 @@ fn logs() -> Arc<Mutex<Vec<u8>>> {
     .clone()
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 struct Call {
     path: &'static str,
@@ -275,10 +268,7 @@ upstream_state = true
     judge.id = "judge".into();
     cfg.models.push(judge);
     cfg.route_groups.push(RouteGroup {
-        strategy: Default::default(),
-        hard_rules: Vec::new(),
         roles: Vec::new(),
-        legacy_snapshot: None,
         id: "work".into(),
         name: "Work".into(),
         description: "GROUP_DESCRIPTION_NOT_SENT".into(),
@@ -288,7 +278,7 @@ upstream_state = true
             member("p", "large"),
             member("pmsg", "native"),
         ],
-        rules: vec![RouteRule {
+        hard_rules: vec![RouteRule {
             id: "debug".into(),
             name: "Debug responsibility".into(),
             match_mode: RouteMatchMode::Any,
@@ -302,14 +292,9 @@ upstream_state = true
         default_fallbacks: vec![],
         allow_member_fallback: false,
         on_no_match: RouteNoMatch::Default,
-        member_responsibilities: vec![MemberResponsibility {
-            member: member("p", "small"),
-            responsibility: "Diagnose code".into(),
-        }],
         classifier: Some(RouteClassifierConfig {
             enabled: true,
             model: member("classifier", "judge"),
-            mode: ClassifierMode::AfterRules,
             timeout_ms: 500,
             max_input_chars: 200,
             on_error: ClassifierFallback::Reject,
@@ -402,13 +387,6 @@ fn classifier_validation_and_serde_defaults_cover_disabled_configs_too() {
     let defaults: RouteClassifierConfig =
         serde_json::from_value(json!({"model":member("classifier","judge")})).unwrap();
     assert!(!defaults.enabled);
-    assert_eq!(defaults.mode, ClassifierMode::AfterRules);
-    let explicit_before: RouteClassifierConfig = serde_json::from_value(json!({
-        "model": member("classifier", "judge"),
-        "mode": "before_rules"
-    }))
-    .unwrap();
-    assert_eq!(explicit_before.mode, ClassifierMode::BeforeRules);
     assert_eq!(
         defaults.on_error,
         ClassifierFallback::FallbackToRulesOrDefault
@@ -484,32 +462,13 @@ fn classifier_validation_and_serde_defaults_cover_disabled_configs_too() {
         round_trip.route_groups[0].classifier,
         cfg.route_groups[0].classifier
     );
-
-    // Existing explicit `before_rules` configurations survive serialization and reload.
-    let mut before_config = cfg.clone();
-    before_config.route_groups[0]
-        .classifier
-        .as_mut()
-        .unwrap()
-        .mode = ClassifierMode::BeforeRules;
-    let before_toml = before_config.to_toml_string().unwrap();
-    assert!(before_toml.contains("mode = \"before_rules\""));
-    let before_round_trip = Config::from_toml_str(&before_toml).unwrap();
-    assert_eq!(
-        before_round_trip.route_groups[0]
-            .classifier
-            .as_ref()
-            .unwrap()
-            .mode,
-        ClassifierMode::BeforeRules
-    );
 }
 
 #[tokio::test]
 async fn after_rules_difficulty_condition_hit_skips_classifier_on_all_ingresses() {
     let mock = Mock::new().await;
     let mut cfg = config(mock.address, Protocol::Responses);
-    let rule = &mut cfg.route_groups[0].rules[0];
+    let rule = &mut cfg.route_groups[0].hard_rules[0];
     rule.id = "simple".into();
     rule.name = "Simple request".into();
     rule.conditions = vec![RouteCondition::Difficulty {
@@ -520,511 +479,21 @@ async fn after_rules_difficulty_condition_hit_skips_classifier_on_all_ingresses(
     for path in PATHS {
         let (status, body) = send(&base, path, body_for(path, "你好")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_selection(&controller, "small", "simple", "group:work:simple");
-    }
-    assert_eq!(mock.classifier_calls().len(), 0);
-    controller.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn after_rules_hits_skip_classifier_and_misses_classify_on_all_ingresses() {
-    let mock = Mock::new().await;
-    let (controller, base) = start(config(mock.address, Protocol::Responses)).await;
-    for path in PATHS {
-        let (status, body) = send(&base, path, body_for(path, "debug this")).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_selection(&controller, "small", "debug", "group:work:debug");
-    }
-    assert_eq!(mock.classifier_calls().len(), 0);
-    for (index, path) in PATHS.into_iter().enumerate() {
-        let (status, body) = send(&base, path, body_for(path, PROMPT)).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(mock.classifier_calls().len(), index + 1);
-        assert_selection(&controller, "large", "llm_classifier", "group:work:llm");
-    }
-    controller.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn before_rules_both_classifier_wires_send_only_truncated_latest_text_and_member_allowlist() {
-    for protocol in [Protocol::Responses, Protocol::Messages] {
-        for include in [true, false] {
-            let mock = Mock::new().await;
-            // Exactly one Markdown JSON fence is accepted on both protocols.
-            mock.state.reply.lock().unwrap().text =
-                format!("```json\n{}\n```", Reply::default().text);
-            let mut cfg = config(mock.address, protocol);
-            let c = cfg.route_groups[0].classifier.as_mut().unwrap();
-            c.mode = ClassifierMode::BeforeRules;
-            c.include_member_responsibilities = include;
-            let (controller, base) = start(cfg).await;
-            for path in PATHS {
-                let latest = format!("debug {PROMPT}{}TRUNCATED_PRIVATE", "译🦀".repeat(130));
-                let mut body = body_for(path, &latest);
-                if path == "/v1/responses" {
-                    body["instructions"] = json!("SYSTEM_PRIVATE");
-                    body["input"] = json!([
-                        {"role":"user","content":"HISTORY_PRIVATE"},
-                        {"role":"assistant","content":"HISTORY_PRIVATE_ASSISTANT"},
-                        {"role":"user","content":[{"type":"input_text","text":latest}]}
-                    ]);
-                    body["tools"] = json!([{"type":"function","name":"TOOLS_PRIVATE","parameters":{"type":"object","properties":{}}}]);
-                } else {
-                    body["messages"] = json!([
-                        {"role":"user","content":"HISTORY_PRIVATE"},
-                        {"role":"assistant","content":"HISTORY_PRIVATE_ASSISTANT"},
-                        {"role":"user","content":latest}
-                    ]);
-                    if path == "/v1/messages" {
-                        body["system"] = json!("SYSTEM_PRIVATE");
-                        body["tools"] = json!([{"name":"TOOLS_PRIVATE","input_schema":{"type":"object","properties":{}}}]);
-                    } else {
-                        body["messages"]
-                            .as_array_mut()
-                            .unwrap()
-                            .insert(0, json!({"role":"system","content":"SYSTEM_PRIVATE"}));
-                        body["tools"] = json!([{"type":"function","function":{"name":"TOOLS_PRIVATE","parameters":{"type":"object","properties":{}}}}]);
-                    }
-                }
-                let (status, response) = send(&base, path, body).await;
-                assert_eq!(status, StatusCode::OK, "{path}: {response}");
-                assert_selection(&controller, "large", "llm_classifier", "group:work:llm");
-                let call = mock.classifier_calls().pop().unwrap();
-                let prompt = if protocol == Protocol::Responses {
-                    assert_eq!(call.path, "/v1/responses");
-                    assert_eq!(call.body["store"], false);
-                    assert!(call.body.get("messages").is_none());
-                    call.body["input"].as_str().unwrap()
-                } else {
-                    assert_eq!(call.path, "/v1/messages");
-                    assert_eq!(call.headers["anthropic-version"], "2023-06-01");
-                    for field in [
-                        "store",
-                        "input",
-                        "instructions",
-                        "text",
-                        "max_output_tokens",
-                    ] {
-                        assert!(call.body.get(field).is_none(), "{field}");
-                    }
-                    assert_eq!(call.body["messages"].as_array().unwrap().len(), 1);
-                    assert_eq!(call.body["messages"][0]["role"], "user");
-                    call.body["messages"][0]["content"].as_str().unwrap()
-                };
-                let payload: Value = serde_json::from_str(prompt).unwrap();
-                assert_eq!(payload.as_object().unwrap().len(), 2);
-                assert_eq!(
-                    payload["latest_user_text"],
-                    latest.chars().take(200).collect::<String>()
-                );
-                assert_eq!(payload["members"].as_array().unwrap().len(), 3);
-                assert_eq!(payload["members"][0]["provider"], "p");
-                assert_eq!(payload["members"][0]["id"], "small");
-                assert_eq!(
-                    payload["members"][0].get("responsibility").is_some(),
-                    include
-                );
-                assert_eq!(payload["members"][0].get("rule_names").is_some(), include);
-                if include {
-                    assert_eq!(
-                        payload["members"][0]["rule_names"],
-                        json!(["Debug responsibility"])
-                    );
-                }
-                let wire = call.body.to_string();
-                for secret in [
-                    "SYSTEM_PRIVATE",
-                    "HISTORY_PRIVATE",
-                    "TOOLS_PRIVATE",
-                    "TRUNCATED_PRIVATE",
-                    "GROUP_DESCRIPTION_NOT_SENT",
-                ] {
-                    assert!(!wire.contains(secret), "{secret}");
-                }
-                assert_eq!(call.body["stream"], false);
-                for field in ["tools", "previous_response_id", "metadata"] {
-                    assert!(call.body.get(field).is_none());
-                }
-            }
-            let (status, response) = send(
-                &base,
-                PATHS[0],
-                body_for(PATHS[0], "Please diagnose this in different words"),
-            )
-            .await;
-            assert_eq!(status, StatusCode::OK, "{response}");
-            assert_selection(&controller, "large", "llm_classifier", "group:work:llm");
-            assert_eq!(mock.classifier_calls().len(), 4);
-            controller.stop().await.unwrap();
-        }
-    }
-}
-
-#[tokio::test]
-async fn all_classifier_failures_are_private_single_attempt_and_obey_error_policy() {
-    for protocol in [Protocol::Responses, Protocol::Messages] {
-        let cases = vec![
-            Reply {
-                text: json!({"member":member("p","invented")}).to_string(),
-                ..Reply::default()
-            },
-            Reply {
-                text: json!({"member":member("classifier","judge")}).to_string(),
-                ..Reply::default()
-            },
-            Reply {
-                text: RAW.into(),
-                ..Reply::default()
-            },
-            Reply {
-                text: format!("{RAW}\n```json\n{}\n```", Reply::default().text),
-                ..Reply::default()
-            },
-            Reply {
-                text: format!("```json\n{}\n```\n{RAW}", Reply::default().text),
-                ..Reply::default()
-            },
-            Reply {
-                text: json!({"member":member("p","large"),"extra":RAW}).to_string(),
-                ..Reply::default()
-            },
-            Reply {
-                status: StatusCode::TOO_MANY_REQUESTS,
-                ..Reply::default()
-            },
-            Reply {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                ..Reply::default()
-            },
-            Reply {
-                delay: Duration::from_millis(800),
-                ..Reply::default()
-            },
-            Reply {
-                envelope: Some(json!({"raw":RAW})),
-                ..Reply::default()
-            },
-            Reply {
-                envelope: Some(if protocol == Protocol::Responses {
-                    json!({"status":"incomplete","output":[],"raw":RAW})
-                } else {
-                    json!({"stop_reason":"max_tokens","content":[],"raw":RAW})
-                }),
-                ..Reply::default()
-            },
-        ];
-        for reply in cases {
-            for policy in [
-                ClassifierFallback::Reject,
-                ClassifierFallback::FallbackToRulesOrDefault,
-            ] {
-                let mock = Mock::new().await;
-                *mock.state.reply.lock().unwrap() = reply.clone();
-                let mut cfg = config(mock.address, protocol);
-                let c = cfg.route_groups[0].classifier.as_mut().unwrap();
-                c.mode = ClassifierMode::BeforeRules;
-                c.on_error = policy;
-                let (controller, base) = start(cfg).await;
-                let (status, body) = send(&base, PATHS[0], body_for(PATHS[0], PROMPT)).await;
-                if policy == ClassifierFallback::Reject {
-                    assert!(!status.is_success(), "{body}");
-                    assert_eq!(body["error"]["code"], "classifier_failed");
-                    assert!(mock.task_models().is_empty());
-                    let row = controller.telemetry().recent().into_iter().next().unwrap();
-                    assert_eq!(row.error_code.as_deref(), Some("classifier_failed"));
-                    assert_eq!(row.matched_rule.as_deref(), Some("llm_classifier"));
-                } else {
-                    assert_eq!(status, StatusCode::OK, "{body}");
-                    assert_eq!(mock.task_models(), vec!["small"]);
-                    assert_selection(&controller, "small", "default", "group:work:default");
-                }
-                assert_eq!(
-                    mock.classifier_calls().len(),
-                    1,
-                    "classifier must never retry"
-                );
-                assert!(!body.to_string().contains(RAW));
-                assert!(!body.to_string().contains(PROMPT));
-                assert_private(&controller);
-                controller.stop().await.unwrap();
-            }
-        }
-    }
-}
-
-#[tokio::test]
-async fn failed_classifier_tries_rules_then_obeys_default_or_reject_no_match() {
-    for on_no_match in [RouteNoMatch::Default, RouteNoMatch::Reject] {
-        for text in ["debug this", PROMPT] {
-            let mock = Mock::new().await;
-            mock.state.reply.lock().unwrap().text = RAW.into();
-            let mut cfg = config(mock.address, Protocol::Responses);
-            cfg.route_groups[0].on_no_match = on_no_match;
-            let c = cfg.route_groups[0].classifier.as_mut().unwrap();
-            c.mode = ClassifierMode::BeforeRules;
-            c.on_error = ClassifierFallback::FallbackToRulesOrDefault;
-            let (controller, base) = start(cfg).await;
-            let (status, body) = send(&base, PATHS[0], body_for(PATHS[0], text)).await;
-            if text.starts_with("debug") {
-                assert_eq!(status, StatusCode::OK, "{body}");
-                assert_selection(&controller, "small", "debug", "group:work:debug");
-            } else if on_no_match == RouteNoMatch::Default {
-                assert_eq!(status, StatusCode::OK, "{body}");
-                assert_selection(&controller, "small", "default", "group:work:default");
-            } else {
-                assert_eq!(body["error"]["code"], "no_qualified_candidate");
-                assert!(!status.is_success());
-                assert!(
-                    mock.task_models().is_empty(),
-                    "on_no_match=reject cannot dispatch default_member"
-                );
-            }
-            assert_eq!(mock.classifier_calls().len(), 1);
-            assert_private(&controller);
-            controller.stop().await.unwrap();
-        }
-    }
-}
-
-#[tokio::test]
-async fn selected_member_preflight_is_strict_or_uses_only_explicit_default_fallbacks() {
-    for failure in ["capability", "context", "context_window", "protocol"] {
-        for allow in [false, true] {
-            let mock = Mock::new().await;
-            let mut cfg = config(mock.address, Protocol::Messages);
-            let chosen = if failure == "protocol" {
-                member("pmsg", "native")
-            } else {
-                member("p", "large")
-            };
-            mock.state.reply.lock().unwrap().text = json!({"member":chosen}).to_string();
-            cfg.route_groups[0].classifier.as_mut().unwrap().mode = ClassifierMode::BeforeRules;
-            cfg.route_groups[0].allow_member_fallback = allow;
-            // The deterministic default is small, but only large is an explicit fallback.
-            cfg.route_groups[0].default_fallbacks = vec![member("p", "large")];
-            if failure != "protocol" {
-                cfg.route_groups[0].default_member = member("p", "large");
-                cfg.route_groups[0].default_fallbacks = vec![member("p", "small")];
-            }
-            if failure == "capability" {
-                cfg.models[1].capabilities.images = false;
-            }
-            if failure == "context" {
-                cfg.models[1].max_output_tokens = 32;
-            }
-            if failure == "context_window" {
-                cfg.models[1].context_window = 128;
-                cfg.models[1].max_output_tokens = 128;
-            }
-            let (controller, base) = start(cfg).await;
-            let body = if failure == "capability" {
-                json!({"model":"route/work","input":[{"role":"user","content":[
-                    {"type":"input_text","text":PROMPT},{"type":"input_image","image_url":"data:image/png;base64,AA=="}]}]})
-            } else {
-                let mut body = body_for(PATHS[0], PROMPT);
-                body["max_output_tokens"] = json!(128);
-                body
-            };
-            let (status, body) = send(&base, PATHS[0], body).await;
-            if allow {
-                assert_eq!(status, StatusCode::OK, "{failure}: {body}");
-                let expected = if failure == "protocol" {
-                    "large"
-                } else {
-                    "small"
-                };
-                assert_eq!(mock.task_models(), vec![expected]);
-                assert_selection(
-                    &controller,
-                    expected,
-                    "llm_classifier",
-                    "group:work:llm:fallback",
-                );
-            } else {
-                assert!(!status.is_success(), "{failure}: {body}");
-                assert_eq!(
-                    body["error"]["code"],
-                    match failure {
-                        "capability" => "capability_filter",
-                        "context" | "context_window" => "context_limit",
-                        _ => "unsupported_protocol",
-                    }
-                );
-                assert!(mock.task_models().is_empty());
-            }
-            assert_eq!(mock.classifier_calls().len(), 1);
-            controller.stop().await.unwrap();
-        }
-    }
-}
-
-#[tokio::test]
-async fn response_and_unfinished_tool_bindings_skip_classifier_even_before_rules() {
-    for tool in [false, true] {
-        let mock = Mock::new().await;
-        let mut cfg = config(mock.address, Protocol::Responses);
-        // Establish an actual upstream response/tool binding with classification off.
-        cfg.route_groups[0].classifier.as_mut().unwrap().enabled = false;
-        let (controller, base) = start(cfg).await;
-        let (status, first) = send(
-            &base,
-            PATHS[0],
-            body_for(PATHS[0], if tool { "bind-tool" } else { "ordinary" }),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{first}");
-        let mut cfg = controller.config_snapshot();
-        let c = cfg.route_groups[0].classifier.as_mut().unwrap();
-        c.enabled = true;
-        c.mode = ClassifierMode::BeforeRules;
-        controller.reload_config(cfg, &secrets()).await.unwrap();
-        let body = if tool {
-            json!({"model":"route/work","input":[
-                {"type":"function_call_output","call_id":"bound-tool","output":"tool error"},
-                {"role":"user","content":PROMPT}
-            ]})
-        } else {
-            json!({"model":"route/work","previous_response_id":first["id"],"input":PROMPT})
-        };
-        let (status, body) = send(&base, PATHS[0], body).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(mock.classifier_calls().len(), 0);
-        assert_eq!(mock.task_models(), vec!["small", "small"]);
-        let row = controller.telemetry().recent().into_iter().next().unwrap();
-        assert_eq!(row.reason_code, "state_affinity");
-        assert_eq!(row.route_group.as_deref(), Some("work"));
-        assert_private(&controller);
-        controller.stop().await.unwrap();
-    }
-}
-
-#[tokio::test]
-async fn direct_binding_and_budget_guards_disabled_classifier_and_offline_preview_do_no_io() {
-    let mock = Mock::new().await;
-    let mut cfg = config(mock.address, Protocol::Responses);
-    cfg.route_groups[0].classifier.as_mut().unwrap().mode = ClassifierMode::BeforeRules;
-    let store = AffinityStore::new(Duration::from_secs(60), 64);
-    let client = UpstreamClient::new(&cfg).unwrap();
-    let resolved = cfg.resolve_secrets_with(&secrets()).unwrap();
-    let mut req = RouteRequest {
-        protocol: Protocol::Responses,
-        alias: ModelAlias::Auto,
-        required_capabilities: RequiredCapabilities {
-            text: true,
-            ..Default::default()
-        },
-        estimated_input_tokens: 100,
-        effective_max_output_tokens: 128,
-        unestimable_for_budget: false,
-        affinity_keys: vec![],
-        has_portable_history: false,
-        difficulty: DifficultyInput {
-            latest_user_text: PROMPT.into(),
-            has_new_user_turn: true,
-            ..Default::default()
-        },
-    };
-    for key in [
-        AffinityKey::ResponseId("bound".into()),
-        AffinityKey::ToolCallId("pending".into()),
-    ] {
-        store.record(
-            key.clone(),
-            AffinityTarget {
-                protocol: Protocol::Responses,
-                provider: "p".into(),
-                model_id: "small".into(),
-                tier: Tier::Flash,
-            },
+        assert_selection(
+            &controller,
+            "small",
+            "simple",
+            "group:work:hard_rule_matched",
         );
-        req.affinity_keys = vec![key];
-        let result = classify_for_route_group(
-            &cfg,
-            &resolved,
-            &client,
-            &cfg.route_groups[0],
-            &req,
-            &store,
-            &[Protocol::Responses],
-        )
-        .await
-        .unwrap();
-        assert!(matches!(result, ClassifierDecision::Deterministic));
-        let plan = select_route_plan_for_model(
-            &cfg,
-            &store,
-            &req,
-            RuntimeModeOverride::Auto,
-            "route/work",
-        )
-        .unwrap();
-        assert_eq!(plan.reason_code, "state_affinity");
     }
-    req.affinity_keys.clear();
-    req.unestimable_for_budget = true;
-    cfg.routing.max_request_cost_usd = Some(1.0);
-    assert!(matches!(
-        classify_for_route_group(
-            &cfg,
-            &resolved,
-            &client,
-            &cfg.route_groups[0],
-            &req,
-            &store,
-            &[Protocol::Responses]
-        )
-        .await
-        .unwrap(),
-        ClassifierDecision::Deterministic
-    ));
-    cfg.routing.max_request_cost_usd = None;
-    req.unestimable_for_budget = false;
-    for enabled in [true, false] {
-        cfg.route_groups[0].classifier.as_mut().unwrap().enabled = enabled;
-        for inbound in [
-            PreviewInbound::Responses,
-            PreviewInbound::Messages,
-            PreviewInbound::Chat,
-        ] {
-            let result = preview_route_decision(
-                &cfg,
-                &store,
-                RuntimeModeOverride::Auto,
-                &PreviewRouteInput {
-                    inbound: Some(inbound),
-                    requested_model: "route/work".into(),
-                    user_text: PROMPT.into(),
-                    ..Default::default()
-                },
-            );
-            assert!(result.ok);
-            assert_eq!(result.selected_model.as_deref(), Some("small"));
-            assert_eq!(result.reason_code, "group:work:default");
-            assert_eq!(result.classifier_notice.is_some(), enabled);
-        }
-    }
-    assert!(matches!(
-        classify_for_route_group(
-            &cfg,
-            &resolved,
-            &client,
-            &cfg.route_groups[0],
-            &req,
-            &store,
-            &[Protocol::Responses]
-        )
-        .await
-        .unwrap(),
-        ClassifierDecision::Deterministic
-    ));
-    assert!(mock.state.calls.lock().unwrap().is_empty());
+    assert_eq!(mock.classifier_calls().len(), 0);
+    controller.stop().await.unwrap();
 }
 
 #[tokio::test]
-async fn legacy_auto_fast_strong_bypass_enabled_classifier_on_all_ingresses() {
+async fn basic_auto_fast_strong_bypass_enabled_classifier_on_all_ingresses() {
     let mock = Mock::new().await;
-    let mut cfg = config(mock.address, Protocol::Responses);
-    cfg.route_groups[0].classifier.as_mut().unwrap().mode = ClassifierMode::BeforeRules;
+    let cfg = config(mock.address, Protocol::Responses);
     let (controller, base) = start(cfg).await;
     for path in PATHS {
         for alias in ["auto", "fast", "strong"] {

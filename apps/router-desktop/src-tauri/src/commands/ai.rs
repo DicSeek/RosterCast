@@ -4,9 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use router_core::config::{
-    validate_base_url, Config, MemberResponsibility, Protocol, ResolvedSecrets, RouteGroup,
-    RouteMember, SecretString, MAX_ROUTE_CONDITIONS, MAX_ROUTE_FALLBACKS, MAX_ROUTE_KEYWORDS,
-    MAX_ROUTE_KEYWORD_CHARS, MAX_ROUTE_RULES,
+    validate_base_url, Config, Protocol, ResolvedSecrets, RouteGroup, RouteMember, SecretString,
+    MAX_ROUTE_FALLBACKS,
 };
 use router_core::secrets::SecretProvider;
 use router_core::upstream::client::{UpstreamCallError, UpstreamClient};
@@ -30,19 +29,6 @@ pub struct AiRouteDraftRequest {
     pub members: Vec<RouteMember>,
     pub orchestrator: RouteMember,
     pub current_group: RouteGroup,
-}
-
-/// Only the rule content is AI-owned, never identity, membership, enabled state
-/// or description. All conditions/targets use the first-round strict types.
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DraftContent {
-    rules: Vec<router_core::config::RouteRule>,
-    default_member: RouteMember,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    default_fallbacks: Vec<RouteMember>,
-    on_no_match: router_core::config::RouteNoMatch,
-    member_responsibilities: Vec<MemberResponsibility>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,13 +76,7 @@ pub(crate) async fn generate_route_group_draft_with_config(
     // Explicit allowlist: no URLs, keys, prices, other models, previews, real
     // conversations, system prompts or previous response IDs can enter this body.
     let prompt = build_prompt(config, &request);
-    let instruction = if request.current_group.strategy
-        == router_core::config::RouteGroupStrategy::HybridV1
-    {
-        hybrid::INSTRUCTION
-    } else {
-        "你是路由规则编排助手。只返回一个符合所给结构的 JSON 对象，不返回 Markdown、代码围栏或额外字段。成员只能使用用户给定的 provider/id。规则数组的顺序就是优先级（从高到低）。职责仅为说明，不是运行时语义分类。不能表达的意图请用明确关键词近似，不得编造条件类型。"
-    };
+    let instruction = hybrid::INSTRUCTION;
     // Respect the configured model budget, including reasoning tokens.
     let tokens = model.max_output_tokens;
     let (endpoint, body) = match provider.protocol {
@@ -168,16 +148,7 @@ pub(crate) async fn generate_route_group_draft_with_config(
     let envelope: Value =
         serde_json::from_slice(&bytes).map_err(|_| "编排助手上游响应不是有效 JSON".to_string())?;
     let text = extract_output_text(&envelope, provider.protocol)?;
-    if request.current_group.strategy == router_core::config::RouteGroupStrategy::HybridV1 {
-        hybrid::finalize(config, &request, parse_json_content(&text)?)
-    } else {
-        let content = parse_draft_content(&text)?;
-        finalize_draft(config, &request, content)
-    }
-}
-
-fn parse_draft_content(text: &str) -> Result<DraftContent, String> {
-    parse_json_content(text)
+    hybrid::finalize(config, &request, parse_json_content(&text)?)
 }
 
 fn parse_json_content<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
@@ -244,7 +215,7 @@ fn validate_request(config: &Config, request: &AiRouteDraftRequest) -> Result<()
     // sent: require the form to repair existing references before generating.
     if request
         .current_group
-        .rules
+        .hard_rules
         .iter()
         .any(|r| !seen.contains(&r.target) || r.fallback_members.iter().any(|m| !seen.contains(m)))
         || request
@@ -252,14 +223,13 @@ fn validate_request(config: &Config, request: &AiRouteDraftRequest) -> Result<()
             .default_fallbacks
             .iter()
             .any(|m| !seen.contains(m))
-        || (!request.current_group.rules.is_empty()
+        || ((!request.current_group.hard_rules.is_empty()
+            || !request.current_group.roles.is_empty())
             && !seen.contains(&request.current_group.default_member))
     {
         return Err("当前规则/默认成员引用了未选中的模型，请先在表单中修正".into());
     }
-    if request.current_group.strategy == router_core::config::RouteGroupStrategy::HybridV1 {
-        hybrid::validate_request_structure(config, request)?;
-    }
+    hybrid::validate_request_structure(config, request)?;
     Ok(())
 }
 
@@ -326,120 +296,6 @@ pub(super) fn extract_output_text(response: &Value, protocol: Protocol) -> Resul
     Ok(text)
 }
 
-fn finalize_draft(
-    config: &Config,
-    request: &AiRouteDraftRequest,
-    content: DraftContent,
-) -> Result<AiRouteDraftResponse, String> {
-    let mut group = request.current_group.clone();
-    group.members = request.members.clone();
-    group.description = request.description.clone();
-    group.rules = content.rules;
-    group.default_member = content.default_member;
-    group.default_fallbacks = content.default_fallbacks;
-    group.on_no_match = content.on_no_match;
-    group.member_responsibilities = Vec::new();
-
-    // Validate every original rule before dropping fabricated targets, so an AI
-    // cannot bypass the first-round caps by mixing invalid targets into 65 rules.
-    if group.default_fallbacks.len() > MAX_ROUTE_FALLBACKS
-        || group
-            .rules
-            .iter()
-            .any(|rule| rule.fallback_members.len() > MAX_ROUTE_FALLBACKS)
-    {
-        return Err("AI 草案每条备选列表最多 8 个成员".into());
-    }
-    let mut shape = group.clone();
-    shape.default_member = request.members[0].clone();
-    shape.default_fallbacks.clear();
-    for rule in &mut shape.rules {
-        rule.target = request.members[0].clone();
-        rule.fallback_members.clear();
-    }
-    let mut candidate = config.clone();
-    candidate.route_groups = vec![shape];
-    candidate
-        .validate_structure()
-        .map_err(|_| "AI 草案未通过规则校验（字段、条件或成员不合法；不回显正文）".to_string())?;
-
-    let selected: HashSet<_> = request.members.iter().collect();
-    let mut warnings = Vec::new();
-    let mut discarded = 0;
-    group.rules.retain(|rule| {
-        let keep = selected.contains(&rule.target);
-        if !keep {
-            discarded += 1;
-        }
-        keep
-    });
-    if discarded > 0 {
-        warnings.push(format!(
-            "已丢弃 {discarded} 条引用编造/未选定成员的规则；请检查缺失的职责与规则"
-        ));
-    }
-    if !selected.contains(&group.default_member) {
-        // A fabricated or stale default is replaced with the selected current
-        // default (or the first selected member for an empty-rule group).
-        let fallback = initial_default(request);
-        warnings.push(format!(
-            "已丢弃 AI 编造/未选定的默认成员，使用生成前的有效基线：{}/{}",
-            fallback.provider, fallback.id
-        ));
-        group.default_member = fallback.clone();
-    }
-    let mut discarded_fallbacks = 0;
-    for fallbacks in std::iter::once(&mut group.default_fallbacks).chain(
-        group
-            .rules
-            .iter_mut()
-            .map(|rule| &mut rule.fallback_members),
-    ) {
-        fallbacks.retain(|member| {
-            let keep = selected.contains(member);
-            if !keep {
-                discarded_fallbacks += 1;
-            }
-            keep
-        });
-    }
-    if discarded_fallbacks > 0 {
-        warnings.push(format!(
-            "已丢弃 {discarded_fallbacks} 个编造/未选定的备选成员"
-        ));
-    }
-    let mut described = HashSet::new();
-    for role in content.member_responsibilities {
-        if !selected.contains(&role.member) {
-            warnings.push("已丢弃编造/未选定成员的职责说明".into());
-            continue;
-        }
-        if !described.insert(role.member.clone()) {
-            return Err("AI 草案包含重复成员职责，未做自动修补".into());
-        }
-        group.member_responsibilities.push(role);
-    }
-    let missing: Vec<_> = request
-        .members
-        .iter()
-        .filter(|member| !described.contains(*member))
-        .map(|member| format!("{}/{}", member.provider, member.id))
-        .collect();
-    if !missing.is_empty() {
-        warnings.push(format!(
-            "AI 未提供以下成员的职责说明，请在采用后手动补充：{}",
-            missing.join("、")
-        ));
-    }
-    candidate.route_groups = vec![group.clone()];
-    warnings.extend(
-        candidate.validate_structure().map_err(|_| {
-            "AI 草案未通过规则校验（字段、条件或成员不合法；不回显正文）".to_string()
-        })?,
-    );
-    Ok(AiRouteDraftResponse { group, warnings })
-}
-
 fn initial_default(request: &AiRouteDraftRequest) -> &RouteMember {
     if request
         .members
@@ -467,23 +323,7 @@ fn build_prompt(config: &Config, request: &AiRouteDraftRequest) -> String {
             "max_output_tokens":model.max_output_tokens}))
         })
         .collect();
-    let group = &request.current_group;
-    if group.strategy == router_core::config::RouteGroupStrategy::HybridV1 {
-        return hybrid::prompt(request, &members);
-    }
-    let input = json!({
-        "description":request.description,"members":members,
-        "current_rules":{"rules":group.rules,"default_member":initial_default(request),"default_fallbacks":group.default_fallbacks,"on_no_match":group.on_no_match}
-    });
-    let generation_mode = if group.rules.is_empty() {
-        "这是首次生成：当前没有规则，请根据描述从零生成草案。"
-    } else {
-        "保留与描述无关的当前规则，只修改描述要求的部分。"
-    };
-    format!(
-        "只生成 JSON 草案。输入数据：\n{}\n输出结构（示例字段必填；另允许每条规则添加可选 fallback_members 数组、顶层添加可选 default_fallbacks 数组，缺省为空；每条备选最多 8 个，只能引用组内成员，不能重复或包含对应主目标，顺序即尝试顺序；不得输出 allow_member_fallback 或其它额外字段）：{{\"rules\":[{{\"id\":\"translation\",\"name\":\"翻译\",\"match_mode\":\"any\",\"conditions\":[{{\"type\":\"keywords\",\"keywords\":[\"翻译\",\"translate\"]}}],\"target\":{{\"provider\":\"从成员中选\",\"id\":\"从成员中选\"}}}}],\"default_member\":{{\"provider\":\"从成员中选\",\"id\":\"从成员中选\"}},\"on_no_match\":\"default\",\"member_responsibilities\":[{{\"member\":{{\"provider\":\"从成员中选\",\"id\":\"从成员中选\"}},\"responsibility\":\"该成员职责\"}}]}}\n限制：最多 {} 条规则；每条 1..={} 个条件；keywords 有 1..={} 个非空关键词，每词最多 {} Unicode 字符。其他条件可为 {{\"type\":\"has_images\"}} / {{\"type\":\"tool_error\"}} / {{\"type\":\"structured_output\"}} / {{\"type\":\"input_length\",\"min\":0,\"max\":1000}} / {{\"type\":\"difficulty\",\"difficulty\":\"simple\"}} / {{\"type\":\"difficulty\",\"difficulty\":\"complex\"}}，长度至少一个非负整数边界，另一个可为 null。对于按任务难度分工的规则，优先使用 difficulty 条件（simple 对应 Flash，complex 对应旗舰），避免只靠脆弱关键词。规则 id 为 1..=64 小写英文字母、数字或连字符且不可重复，name 非空；match_mode 为 any 或 all；on_no_match 为 default 或 reject；每个所选成员必须且只能有一条非空职责（最多 2000 字符）。{generation_mode}不得输出用户描述原文作为职责、规则名称或额外说明。",
-        input, MAX_ROUTE_RULES, MAX_ROUTE_CONDITIONS, MAX_ROUTE_KEYWORDS, MAX_ROUTE_KEYWORD_CHARS
-    )
+    hybrid::prompt(request, &members)
 }
 
 #[cfg(test)]

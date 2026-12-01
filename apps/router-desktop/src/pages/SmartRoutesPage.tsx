@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Plus, Route, Save, ShieldAlert, Trash2 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { validateHybridGroup } from "../lib/hybridValidation";
-import { MigrationPanel } from "./smart/MigrationPanel";
 import { PreviewDecision } from "./smart/PreviewDecision";
 import { RolePanel } from "./smart/RolePanel";
 import { FallbackMemberEditor, RouteMemberSelect, RuleEditor } from "./smart/RuleEditor";
@@ -15,7 +14,6 @@ import type {
   PreviewInbound,
   RouteCondition,
   RouteGroup,
-  RouteGroupStrategy,
   RouteMember,
   RouteRule,
 } from "../lib/types";
@@ -62,7 +60,7 @@ function blankRule(target: RouteMember): RouteRule {
   };
 }
 
-function blankGroup(config: Config, strategy: RouteGroupStrategy): RouteGroup {
+function blankGroup(config: Config): RouteGroup {
   const models = config.models ?? [];
   const first = models[0]
     ? { provider: models[0].provider, id: models[0].id }
@@ -78,11 +76,9 @@ function blankGroup(config: Config, strategy: RouteGroupStrategy): RouteGroup {
     name: "新建路由组",
     description: "",
     enabled: true,
-    strategy,
     hard_rules: [],
     roles: [],
     members: [first, second],
-    rules: [],
     default_member: first,
     allow_member_fallback: false,
     default_fallbacks: [],
@@ -116,59 +112,16 @@ function validateGroup(group: RouteGroup, models: ModelConfig[]): string | null 
     if (!Number.isSafeInteger(classifier.timeout_ms) || classifier.timeout_ms < 500 || classifier.timeout_ms > 15000) return "分类器超时必须为 500–15000 ms 的整数";
     if (!Number.isSafeInteger(classifier.max_input_chars) || classifier.max_input_chars < 200 || classifier.max_input_chars > 8000) return "分类器最大发送字符数必须为 200–8000 的整数";
   }
-  const described = new Set<string>();
-  for (const role of group.member_responsibilities ?? []) {
-    const key = memberKey(role.member);
-    if (!seen.has(key) || described.has(key)) return "成员职责必须引用互不重复的组内成员";
-    if (!role.responsibility.trim() || Array.from(role.responsibility).length > 2000) return "成员职责需要 1-2000 字符";
-    described.add(key);
-  }
   if (!seen.has(memberKey(group.default_member))) return "默认成员必须属于当前路由组";
-  if (group.rules.length > 64) return "每个路由组最多 64 条规则";
-  for (const [primary, fallbacks] of [
-    [group.default_member, group.default_fallbacks ?? []] as const,
-    ...group.rules.map((rule) => [rule.target, rule.fallback_members ?? []] as const),
-  ]) {
-    if (fallbacks.length > 8) return "每条备选列表最多 8 个成员";
-    const fallbackKeys = new Set<string>();
-    for (const member of fallbacks) {
-      const key = memberKey(member);
-      if (!seen.has(key)) return "备选成员必须属于当前路由组";
-      if (key === memberKey(primary)) return "备选成员不能包含对应主目标";
-      if (fallbackKeys.has(key)) return "备选成员不能重复";
-      fallbackKeys.add(key);
-    }
-  }
-  const ruleIds = new Set<string>();
-  for (const rule of group.rules) {
-    if (!/^[a-z0-9-]{1,64}$/.test(rule.id)) return "规则 ID 需为 1-64 个小写字母、数字或连字符";
-    if (ruleIds.has(rule.id)) return `规则 ID 重复：${rule.id}`;
-    ruleIds.add(rule.id);
-    if (!rule.name.trim()) return "每条规则都需要名称";
-    if (rule.conditions.length > 16) return `规则「${rule.name}」最多 16 个条件`;
-    if (!seen.has(memberKey(rule.target))) return `规则「${rule.name}」的目标成员不在组内`;
-    if (rule.conditions.length === 0) return `规则「${rule.name}」至少需要一个条件`;
-    for (const condition of rule.conditions) {
-      if (condition.type === "action_object") return "动作对象条件仅支持新版 hard_rules，不支持传统 rules";
-      if (condition.type === "keywords") {
-        const words = condition.keywords;
-        if (!words.length || words.some((word) => !word.trim())) return `规则「${rule.name}」的关键词不能为空`;
-        if (words.length > 64) return "每个关键词条件最多 64 个关键词";
-        if (words.some((word) => Array.from(word).length > 256)) return "单个关键词不能超过 256 个字符";
-      }
-      if (condition.type === "input_length") {
-        if (condition.min === null && condition.max === null) return "输入长度至少需要一个边界";
-        if ([condition.min, condition.max].some((bound) => bound !== null && (!Number.isSafeInteger(bound) || bound < 0))) return "输入长度边界必须为非负安全整数";
-      }
-      if (
-        condition.type === "input_length" &&
-        condition.min !== null &&
-        condition.max !== null &&
-        condition.min > condition.max
-      ) {
-        return `规则「${rule.name}」的输入长度范围无效`;
-      }
-    }
+  const defaultFallbacks = group.default_fallbacks ?? [];
+  if (defaultFallbacks.length > 8) return "每条备选列表最多 8 个成员";
+  const fallbackKeys = new Set<string>();
+  for (const member of defaultFallbacks) {
+    const key = memberKey(member);
+    if (!seen.has(key)) return "备选成员必须属于当前路由组";
+    if (key === memberKey(group.default_member)) return "备选成员不能包含对应主目标";
+    if (fallbackKeys.has(key)) return "备选成员不能重复";
+    fallbackKeys.add(key);
   }
   return validateHybridGroup(group);
 }
@@ -180,8 +133,6 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(
     normalized.route_groups.length ? 0 : null,
   );
-  const [newStrategy, setNewStrategy] = useState<RouteGroupStrategy>("hybrid_v1");
-  const [migrationPending, setMigrationPending] = useState(false);
   const [configurationCheck, setConfigurationCheck] = useState<{ key: string; warnings: string[]; error: string | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -223,8 +174,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   aiContext.current = aiContextKey;
   const pendingCandidate = candidateContext.current === aiContextKey ? aiCandidate : null;
   const selected = pendingCandidate ?? baseSelected;
-  const hybrid = selected?.strategy === "hybrid_v1";
-  const selectedRules = selected ? (hybrid ? selected.hard_rules ?? [] : selected.rules) : [];
+  const selectedHardRules = selected?.hard_rules ?? [];
   const assistant = models.find((m) => JSON.stringify({ provider: m.provider, id: m.id }) === assistantKey);
   const previewDraft = pendingCandidate ? { ...draft, route_groups: groups.map((g, i) => i === selectedIndex ? pendingCandidate : g) } : draft;
   const previewKey = JSON.stringify([
@@ -275,7 +225,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   }, []);
 
   const generateAiDraft = async () => {
-    if (!baseSelected || !assistant || !aiConsent || pendingCandidate || aiBusy || migrationPending) return;
+    if (!baseSelected || !assistant || !aiConsent || pendingCandidate || aiBusy) return;
     if (!/^[a-z0-9-]{1,64}$/.test(baseSelected.id)) {
       setFeedback({ ok: false, text: "组 ID 必须为 1-64 个小写字母、数字或连字符，请先修正后再生成草案" });
       return;
@@ -332,16 +282,16 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
     else updateGroups(groups.map((group, index) => (index === selectedIndex ? next : group)));
   };
 
-  const updateRules = (rules: RouteRule[]) => {
-    if (selected) updateSelected({ ...selected, ...(hybrid ? { hard_rules: rules } : { rules }) });
+  const updateHardRules = (hard_rules: RouteRule[]) => {
+    if (selected) updateSelected({ ...selected, hard_rules });
   };
 
   const addGroup = () => {
-    const group = blankGroup(draft, newStrategy);
+    const group = blankGroup(draft);
     let id = group.id;
     let suffix = 2;
     while (groups.some((item) => item.id === id)) id = `new-route-group-${suffix++}`;
-    const next = { ...group, id, rules: group.rules.map((rule) => ({ ...rule, target: group.members[0] })) };
+    const next = { ...group, id };
     updateGroups([...groups, next]);
     setSelectedIndex(groups.length);
     setFeedback(null);
@@ -360,7 +310,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
     if (!selected) return;
     // An empty group has no routing rules to preserve yet. Existing rule
     // targets/defaults remain explicit repairs, never silently retargeted.
-    const default_member = selected.rules.length === 0 && !selected.hard_rules?.length && !selected.roles?.length && members.length
+    const default_member = !selected.hard_rules?.length && !selected.roles?.length && members.length
       && !members.some((member) => memberKey(member) === memberKey(selected.default_member))
       ? members[0] : selected.default_member;
     updateSelected({
@@ -370,16 +320,9 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
       default_fallbacks: selected.default_fallbacks?.filter((fallback) =>
         memberKey(fallback) !== memberKey(default_member)
         && members.some((member) => memberKey(member) === memberKey(fallback))),
-      rules: selected.rules.map((rule) => ({ ...rule,
-        fallback_members: rule.fallback_members?.filter((fallback) =>
-          members.some((member) => memberKey(member) === memberKey(fallback))),
-      })),
       // Never silently retarget a known responsibility/hard rule when removing a member.
       hard_rules: selected.hard_rules?.map((rule) => ({ ...rule, fallback_members: rule.fallback_members?.filter((m) => members.some((member) => memberKey(member) === memberKey(m))) })),
       roles: selected.roles?.map((role) => ({ ...role, fallback_members: role.fallback_members?.filter((m) => members.some((member) => memberKey(member) === memberKey(m))) })),
-      member_responsibilities: selected.member_responsibilities?.filter((role) =>
-        members.some((member) => memberKey(member) === memberKey(role.member)),
-      ),
     });
   };
 
@@ -394,8 +337,8 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
   };
 
   const handleSave = async () => {
-    if (pendingCandidate || aiBusy || migrationPending) {
-      setFeedback({ ok: false, text: "请先明确确认采用或丢弃 AI / 迁移草案，再保存并应用" });
+    if (pendingCandidate || aiBusy) {
+      setFeedback({ ok: false, text: "请先明确确认采用或丢弃 AI 草案，再保存并应用" });
       return;
     }
     const ids = new Set<string>();
@@ -496,13 +439,13 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
           <div>
             <h1 className="text-base font-semibold">自定义智能路由</h1>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              支持传统规则与按任务分工的混合路由；只在选定组内分流，未识别不等于简单。草案确认后仍需保存并应用。
+              本地优先分流（优先硬规则 → 本地职责分工 → 可选远程分类器 → 默认/拒绝），远程分类器默认关闭、按需启用。草案确认后仍需保存并应用。
             </p>
           </div>
         </div>
         <button
           type="button"
-          disabled={saving || !!pendingCandidate || aiBusy || migrationPending}
+          disabled={saving || !!pendingCandidate || aiBusy}
           data-testid="save-route-groups"
           onClick={() => void handleSave()}
           className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
@@ -537,12 +480,6 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
               <Plus className="h-3.5 w-3.5" /> 新建
             </button>
           </div>
-          <label className="mb-3 block space-y-1 px-1 text-xs">新建策略
-            <select aria-label="新建路由组策略" className={`w-full ${selectClass}`} value={newStrategy} onChange={(e) => setNewStrategy(e.target.value as RouteGroupStrategy)}>
-              <option value="hybrid_v1">hybrid_v1 · 按任务分工混合路由</option><option value="legacy">legacy · 传统有序规则</option>
-            </select>
-            <span className="block text-[11px] text-slate-500">{newStrategy === "hybrid_v1" ? "硬规则 → 本地职责 → 可选远程 → 默认/拒绝；新组不启用远程。" : "保留传统子串匹配和可选的前置分类器。"}</span>
-          </label>
           <div className="space-y-1.5">
             {groups.map((group, index) => (
               <button
@@ -570,7 +507,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                 </div>
                 <div className="mt-1 truncate font-mono text-[11px] text-slate-500">route/{group.id}</div>
                 <div className="mt-1 text-[11px] text-slate-400">
-                  {group.strategy === "hybrid_v1" ? `混合分工 · ${group.roles?.length ?? 0} 个职责 · ${group.hard_rules?.length ?? 0} 条硬规则` : `传统规则 · ${group.rules.length} 条`}
+                  {group.roles?.length ?? 0} 个职责 · {group.hard_rules?.length ?? 0} 条硬规则
                 </div>
               </button>
             ))}
@@ -720,8 +657,58 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                 onChange={(default_fallbacks) => updateSelected({ ...selected, default_fallbacks })} />}
             </section>
 
+            {configurationCheck && configurationCheck.key === configurationKey && (configurationCheck.error || configurationCheck.warnings.length > 0) && (
+              <div className={`rounded-lg border p-2.5 text-xs ${configurationCheck.error ? "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-200" : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"}`}>
+                {configurationCheck.error && <p className="font-medium">{configurationCheck.error}</p>}
+                {configurationCheck.warnings.map((w, i) => <p key={i}>{w}</p>)}
+              </div>
+            )}
+
+            <RolePanel group={selected} config={previewDraft} onChange={updateSelected} />
+
+            <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-700" open={selectedHardRules.length > 0}>
+              <summary className="cursor-pointer select-none text-sm font-semibold">
+                高级：优先硬规则（{selectedHardRules.length} 条）
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-500">最先执行、从上到下匹配，适合 100% 确定的强制条件（如图片、结构化输出、显式关键词或动作交付物组合）。</p>
+                  <button
+                    type="button"
+                    onClick={() => updateHardRules([...selectedHardRules, blankRule(selected.members[0] ?? { provider: "", id: "" })])}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> 添加硬规则
+                  </button>
+                </div>
+                <div className="space-y-3">
+                  {selectedHardRules.map((rule, index) => (
+                    <RuleEditor
+                      key={index}
+                      hybrid
+                      rule={rule}
+                      index={index}
+                      total={selectedHardRules.length}
+                      models={models}
+                      members={selected.members}
+                      allowFallback={selected.allow_member_fallback ?? false}
+                      onChange={(next) => updateHardRules(selectedHardRules.map((item, i) => (i === index ? next : item)))}
+                      onMove={(direction) => {
+                        const destination = index + direction;
+                        if (destination < 0 || destination >= selectedHardRules.length) return;
+                        const nextRules = [...selectedHardRules];
+                        [nextRules[index], nextRules[destination]] = [nextRules[destination], nextRules[index]];
+                        updateHardRules(nextRules);
+                      }}
+                      onRemove={() => updateHardRules(selectedHardRules.filter((_, i) => i !== index))}
+                    />
+                  ))}
+                  {selectedHardRules.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400 dark:border-slate-700">暂无优先硬规则，将直接进入本地职责匹配。</p>}
+                </div>
+              </div>
+            </details>
+
             <ClassifierPanel value={selected.classifier} models={models}
-              hasDeterministicRules={selected.rules.length > 0}
               onChange={(classifier) => updateSelected({ ...selected, classifier })} />
 
             {baseSelected && <AiDraftPanel
@@ -733,68 +720,6 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
               onAccept={acceptAiDraft}
               onDiscard={() => { setAiCandidate(null); candidateContext.current = null; setAiWarnings([]); }}
             />}
-
-            <section className="space-y-2" aria-label="成员职责">
-              <h2 className="text-sm font-semibold">成员职责（{selected.classifier?.enabled && selected.classifier.include_member_responsibilities ? "将作为分类依据发给运行时 LLM 分类器" : "仅说明，不参与运行时匹配"}）</h2>
-              {selected.members.map((member) => {
-                const roles = selected.member_responsibilities ?? [];
-                const role = roles.find((item) => memberKey(item.member) === memberKey(member));
-                const withoutRole = roles.filter((item) => memberKey(item.member) !== memberKey(member));
-                return <div key={memberKey(member)} className="space-y-1 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor={`responsibility-${memberKey(member)}`}>{memberLabel(member, models)}</label>
-                    {role && <button type="button" title={`删除职责 ${member.id}`} className="rounded p-1 text-rose-600"
-                      onClick={() => updateSelected({ ...selected, member_responsibilities: withoutRole })}>
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>}
-                  </div>
-                  <textarea id={`responsibility-${memberKey(member)}`} aria-label={`职责 ${member.id}`} value={role?.responsibility ?? ""} maxLength={2000} rows={2} className={inputClass}
-                    placeholder="尚无职责说明，可在此补充（选填）"
-                    onChange={(e) => updateSelected({ ...selected, member_responsibilities: e.target.value.trim()
-                      ? [...withoutRole, { member, responsibility: e.target.value }]
-                      : withoutRole })} />
-                </div>;
-              })}
-            </section>
-
-            <section className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold">有序规则</h2>
-                  <p className="mt-0.5 text-[11px] text-slate-500">从上到下检查，第一条命中的规则决定目标成员。</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => updateSelected({ ...selected, rules: [...selected.rules, blankRule(selected.members[0] ?? { provider: "", id: "" })] })}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                >
-                  <Plus className="h-3.5 w-3.5" /> 添加规则
-                </button>
-              </div>
-              <div className="space-y-3">
-                {selected.rules.map((rule, index) => (
-                  <RuleEditor
-                    key={index}
-                    rule={rule}
-                    index={index}
-                    total={selected.rules.length}
-                    models={models}
-                    members={selected.members}
-                    allowFallback={selected.allow_member_fallback ?? false}
-                    onChange={(next) => updateSelected({ ...selected, rules: selected.rules.map((item, i) => (i === index ? next : item)) })}
-                    onMove={(direction) => {
-                      const destination = index + direction;
-                      if (destination < 0 || destination >= selected.rules.length) return;
-                      const nextRules = [...selected.rules];
-                      [nextRules[index], nextRules[destination]] = [nextRules[destination], nextRules[index]];
-                      updateSelected({ ...selected, rules: nextRules });
-                    }}
-                    onRemove={() => updateSelected({ ...selected, rules: selected.rules.filter((_, i) => i !== index) })}
-                  />
-                ))}
-                {selected.rules.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400 dark:border-slate-700">暂无规则，{selected.on_no_match === "default" ? "离线预演将路由至默认成员。" : "离线预演将被拒绝。"}</p>}
-              </div>
-            </section>
 
             <section className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
               <div>
@@ -825,23 +750,7 @@ export function SmartRoutesPage({ config, onSaveConfig }: SmartRoutesPageProps) 
                   {previewBusy ? "预演中..." : "运行预演"}
                 </button>
               </div>
-              {preview && previewForKey === previewKey && (
-                <div className={`rounded-lg border p-3 text-xs ${preview.ok ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30" : "border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30"}`}>
-                  {selected.classifier?.enabled && <p className="mb-2 font-semibold text-amber-700 dark:text-amber-300">当前为离线确定性预演，未调用运行时 LLM 分类器</p>}
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-medium">
-                    <span>{preview.ok ? "预演可路由" : "预演被拒绝"}</span>
-                    {preview.reason_code.split(":")[3] === "fallback" && <span className="font-semibold text-amber-700 dark:text-amber-300">已触发组内备选回退</span>}
-                    <span>组：{preview.route_group ?? `route/${selected.id}`}</span>
-                    <span>规则：{preview.matched_rule ?? "无"}</span>
-                    <span>目标成员：{preview.selected_provider ? `${preview.selected_provider}/` : ""}{preview.selected_model ?? "无"}</span>
-                  </div>
-                  <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    {routingReasonLabel(preview.reason_code)}
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-slate-500">{preview.reason_code}</div>
-                  {preview.error_message && <div className="mt-1 text-rose-700 dark:text-rose-300">{preview.error_message}</div>}
-                </div>
-              )}
+              {preview && previewForKey === previewKey && <PreviewDecision result={preview} group={selected} />}
             </section>
           </section>
         ) : (

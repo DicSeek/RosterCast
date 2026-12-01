@@ -355,21 +355,17 @@ mod tests {
             })
             .collect();
         cfg.route_groups.push(RouteGroup {
-            strategy: Default::default(),
             hard_rules: Vec::new(),
             roles: Vec::new(),
-            legacy_snapshot: None,
             id: "custom-only".into(),
             name: "Custom only".into(),
             description: String::new(),
             enabled: true,
             default_member: members[0].clone(),
             members,
-            rules: vec![],
             default_fallbacks: vec![],
             allow_member_fallback: false,
             on_no_match: RouteNoMatch::Default,
-            member_responsibilities: vec![],
             classifier: None,
         });
         cfg.routing.basic_routing = Some(BasicRoutingConfig::default());

@@ -78,14 +78,6 @@ pub struct RouteRule {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ClassifierMode {
-    #[default]
-    AfterRules,
-    BeforeRules,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum ClassifierFallback {
     #[default]
     FallbackToRulesOrDefault,
@@ -98,8 +90,6 @@ pub struct RouteClassifierConfig {
     #[serde(default)]
     pub enabled: bool,
     pub model: RouteMember,
-    #[serde(default)]
-    pub mode: ClassifierMode,
     #[serde(default = "default_classifier_timeout")]
     pub timeout_ms: u64,
     #[serde(default = "default_classifier_input_chars")]
@@ -120,29 +110,6 @@ fn default_classifier_input_chars() -> usize {
 
 fn default_include_responsibilities() -> bool {
     true
-}
-
-/// Never consulted by the deterministic selector; only sent to an explicitly
-/// enabled runtime classifier when include_member_responsibilities is true.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemberResponsibility {
-    pub member: RouteMember,
-    pub responsibility: String,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RouteGroupStrategy {
-    #[default]
-    Legacy,
-    HybridV1,
-}
-
-impl RouteGroupStrategy {
-    fn is_legacy(&self) -> bool {
-        *self == Self::Legacy
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,44 +175,6 @@ pub struct RouteRoleConfig {
     pub negative_examples: Vec<String>,
 }
 
-/// Inert rollback data. Never merged into hybrid hard_rules or consulted by the
-/// local engine. References intentionally describe the *old* configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LegacyRouteGroupSnapshot {
-    /// Full original value for lossless rollback, including identity/membership
-    /// and inert fields. Older partial snapshots remain readable but cannot
-    /// promise lossless restoration.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub original_group: Option<Box<RouteGroup>>,
-    pub rules: Vec<RouteRule>,
-    pub default_member: RouteMember,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub default_fallbacks: Vec<RouteMember>,
-    #[serde(default)]
-    pub allow_member_fallback: bool,
-    pub on_no_match: RouteNoMatch,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub member_responsibilities: Vec<MemberResponsibility>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub classifier: Option<RouteClassifierConfig>,
-}
-
-impl From<&RouteGroup> for LegacyRouteGroupSnapshot {
-    fn from(group: &RouteGroup) -> Self {
-        Self {
-            original_group: Some(Box::new(group.clone())),
-            rules: group.rules.clone(),
-            default_member: group.default_member.clone(),
-            default_fallbacks: group.default_fallbacks.clone(),
-            allow_member_fallback: group.allow_member_fallback,
-            on_no_match: group.on_no_match,
-            member_responsibilities: group.member_responsibilities.clone(),
-            classifier: group.classifier.clone(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteGroup {
@@ -255,23 +184,16 @@ pub struct RouteGroup {
     pub description: String,
     pub enabled: bool,
     pub members: Vec<RouteMember>,
-    pub rules: Vec<RouteRule>,
-    #[serde(default, skip_serializing_if = "RouteGroupStrategy::is_legacy")]
-    pub strategy: RouteGroupStrategy,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hard_rules: Vec<RouteRule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roles: Vec<RouteRoleConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub legacy_snapshot: Option<Box<LegacyRouteGroupSnapshot>>,
     pub default_member: RouteMember,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_fallbacks: Vec<RouteMember>,
     #[serde(default)]
     pub allow_member_fallback: bool,
     pub on_no_match: RouteNoMatch,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub member_responsibilities: Vec<MemberResponsibility>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classifier: Option<RouteClassifierConfig>,
 }
@@ -439,19 +361,6 @@ impl Config {
                     ));
                 }
             }
-            let mut described = HashSet::new();
-            for role in &group.member_responsibilities {
-                if !members.contains(&role.member) || !described.insert(&role.member) {
-                    return Err(fail(
-                        "responsibilities must reference distinct group members",
-                    ));
-                }
-                if role.responsibility.trim().is_empty()
-                    || role.responsibility.chars().count() > 2000
-                {
-                    return Err(fail("responsibilities must contain 1..=2000 characters"));
-                }
-            }
             if !members.contains(&group.default_member) {
                 return Err(fail("default_member must belong to members"));
             }
@@ -476,98 +385,85 @@ impl Config {
                 Ok(())
             };
             validate_fallbacks(&group.default_fallbacks, &group.default_member)?;
-            if group.strategy == RouteGroupStrategy::HybridV1 {
-                let mut role_ids = HashSet::new();
-                for role in &group.roles {
-                    validate_id(&role.id, "route role")?;
-                    if !role_ids.insert(&role.id) {
-                        return Err(fail("duplicate role id"));
-                    }
-                    if role.name.trim().is_empty() {
-                        return Err(fail("role name must not be empty"));
-                    }
-                    if !members.contains(&role.target) {
-                        return Err(fail("role target must belong to members"));
-                    }
-                    validate_fallbacks(&role.fallback_members, &role.target)?;
-                    validate_evidence(&role.evidence).map_err(|error| fail(&error.to_string()))?;
+            let mut role_ids = HashSet::new();
+            for role in &group.roles {
+                validate_id(&role.id, "route role")?;
+                if !role_ids.insert(&role.id) {
+                    return Err(fail("duplicate role id"));
                 }
-                for overlap in check_hard_rule_overlaps(&group.hard_rules) {
-                    warnings.push(format!(
-                        "route group '{}' hard rule '{}' {:?} by earlier rule '{}' (different targets: {})",
-                        group.id, overlap.later_rule_id, overlap.kind,
-                        overlap.earlier_rule_id, overlap.different_targets
-                    ));
+                if role.name.trim().is_empty() {
+                    return Err(fail("role name must not be empty"));
                 }
+                if !members.contains(&role.target) {
+                    return Err(fail("role target must belong to members"));
+                }
+                validate_fallbacks(&role.fallback_members, &role.target)?;
+                validate_evidence(&role.evidence).map_err(|error| fail(&error.to_string()))?;
             }
-            let hard_rules = if group.strategy == RouteGroupStrategy::HybridV1 {
-                group.hard_rules.as_slice()
-            } else {
-                &[]
-            };
-            // Separate namespaces: legacy rules are preserved, never promoted.
-            for (rules, is_hard) in [(group.rules.as_slice(), false), (hard_rules, true)] {
-                if rules.len() > MAX_ROUTE_RULES {
-                    return Err(fail("too many rules (maximum 64)"));
+            for overlap in check_hard_rule_overlaps(&group.hard_rules) {
+                warnings.push(format!(
+                    "route group '{}' hard rule '{}' {:?} by earlier rule '{}' (different targets: {})",
+                    group.id, overlap.later_rule_id, overlap.kind,
+                    overlap.earlier_rule_id, overlap.different_targets
+                ));
+            }
+            if group.hard_rules.len() > MAX_ROUTE_RULES {
+                return Err(fail("too many rules (maximum 64)"));
+            }
+            let mut rule_ids = HashSet::new();
+            for rule in &group.hard_rules {
+                validate_id(&rule.id, "route rule")?;
+                if !rule_ids.insert(rule.id.as_str()) {
+                    return Err(fail("duplicate rule id"));
                 }
-                let mut rule_ids = HashSet::new();
-                for rule in rules {
-                    validate_id(&rule.id, "route rule")?;
-                    if !rule_ids.insert(rule.id.as_str()) {
-                        return Err(fail("duplicate rule id"));
-                    }
-                    if rule.name.trim().is_empty() {
-                        return Err(fail("rule name must not be empty"));
-                    }
-                    if !members.contains(&rule.target) {
-                        return Err(fail("rule target must belong to members"));
-                    }
-                    validate_fallbacks(&rule.fallback_members, &rule.target)?;
-                    if rule.conditions.is_empty() || rule.conditions.len() > MAX_ROUTE_CONDITIONS {
-                        return Err(fail("each rule requires 1..=16 conditions"));
-                    }
-                    for condition in &rule.conditions {
-                        match condition {
-                            RouteCondition::Keywords { keywords } => {
-                                if keywords.is_empty() || keywords.len() > MAX_ROUTE_KEYWORDS {
-                                    return Err(fail("keyword conditions require 1..=64 keywords"));
-                                }
-                                if keywords.iter().any(|keyword| {
-                                    keyword.trim().is_empty()
-                                        || keyword.chars().count() > MAX_ROUTE_KEYWORD_CHARS
-                                }) {
-                                    return Err(fail(
-                                        "keywords must be nonempty and at most 256 characters",
-                                    ));
-                                }
+                if rule.name.trim().is_empty() {
+                    return Err(fail("rule name must not be empty"));
+                }
+                if !members.contains(&rule.target) {
+                    return Err(fail("rule target must belong to members"));
+                }
+                validate_fallbacks(&rule.fallback_members, &rule.target)?;
+                if rule.conditions.is_empty() || rule.conditions.len() > MAX_ROUTE_CONDITIONS {
+                    return Err(fail("each rule requires 1..=16 conditions"));
+                }
+                for condition in &rule.conditions {
+                    match condition {
+                        RouteCondition::Keywords { keywords } => {
+                            if keywords.is_empty() || keywords.len() > MAX_ROUTE_KEYWORDS {
+                                return Err(fail("keyword conditions require 1..=64 keywords"));
                             }
-                            RouteCondition::ActionObject { pattern } => {
-                                if !is_hard {
-                                    return Err(fail("action_object conditions are only supported in hybrid hard_rules"));
-                                }
-                                validate_evidence(&RoleLocalEvidence {
-                                    action_object_patterns: vec![pattern.clone()],
-                                    ..Default::default()
-                                })
-                                .map_err(|error| fail(&error.to_string()))?;
+                            if keywords.iter().any(|keyword| {
+                                keyword.trim().is_empty()
+                                    || keyword.chars().count() > MAX_ROUTE_KEYWORD_CHARS
+                            }) {
+                                return Err(fail(
+                                    "keywords must be nonempty and at most 256 characters",
+                                ));
                             }
-                            RouteCondition::InputLength { min, max } => {
-                                if min.is_none() && max.is_none() {
-                                    return Err(fail("input_length requires a min or max bound"));
-                                }
-                                if matches!((min, max), (Some(min), Some(max)) if min > max) {
-                                    return Err(fail("input_length min must not exceed max"));
-                                }
-                            }
-                            RouteCondition::HasImages
-                            | RouteCondition::ToolError
-                            | RouteCondition::StructuredOutput
-                            | RouteCondition::Difficulty { .. } => {}
                         }
+                        RouteCondition::ActionObject { pattern } => {
+                            validate_evidence(&RoleLocalEvidence {
+                                action_object_patterns: vec![pattern.clone()],
+                                ..Default::default()
+                            })
+                            .map_err(|error| fail(&error.to_string()))?;
+                        }
+                        RouteCondition::InputLength { min, max } => {
+                            if min.is_none() && max.is_none() {
+                                return Err(fail("input_length requires a min or max bound"));
+                            }
+                            if matches!((min, max), (Some(min), Some(max)) if min > max) {
+                                return Err(fail("input_length min must not exceed max"));
+                            }
+                        }
+                        RouteCondition::HasImages
+                        | RouteCondition::ToolError
+                        | RouteCondition::StructuredOutput
+                        | RouteCondition::Difficulty { .. } => {}
                     }
-                    if is_hard && hard_rule_is_impossible(rule) {
-                        return Err(fail("hard rule has contradictory conditions"));
-                    }
+                }
+                if hard_rule_is_impossible(rule) {
+                    return Err(fail("hard rule has contradictory conditions"));
                 }
             }
         }

@@ -898,21 +898,17 @@ mod tests {
             id: model_id.to_string(),
         };
         router_core::config::RouteGroup {
-            strategy: Default::default(),
             hard_rules: Vec::new(),
             roles: Vec::new(),
-            legacy_snapshot: None,
             id: id.to_string(),
             name: format!("组 {id}"),
             description: String::new(),
             enabled,
             members: vec![member.clone()],
-            rules: Vec::new(),
             default_member: member,
             default_fallbacks: Vec::new(),
             allow_member_fallback: false,
             on_no_match: router_core::config::RouteNoMatch::Default,
-            member_responsibilities: Vec::new(),
             classifier: None,
         }
     }

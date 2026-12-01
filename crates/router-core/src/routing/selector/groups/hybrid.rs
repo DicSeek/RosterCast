@@ -7,6 +7,7 @@ use crate::routing::hybrid::{
     HybridPreflight, HybridStage,
 };
 use crate::routing::{PreviewRouteResult, RoutingAudit};
+use std::collections::HashSet;
 use std::time::Instant;
 
 type MemberCheck = (

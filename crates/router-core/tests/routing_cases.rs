@@ -635,10 +635,8 @@ fn empty_explicit_basic_slots_persist_and_leave_custom_routes_available() {
         id: "flash-no-img".into(),
     };
     cfg.route_groups.push(RouteGroup {
-        strategy: Default::default(),
         hard_rules: Vec::new(),
         roles: Vec::new(),
-        legacy_snapshot: None,
         id: "custom".into(),
         name: "Custom".into(),
         description: String::new(),
@@ -650,12 +648,10 @@ fn empty_explicit_basic_slots_persist_and_leave_custom_routes_available() {
                 id: "flash-second".into(),
             },
         ],
-        rules: vec![],
         default_member: member,
         default_fallbacks: vec![],
         allow_member_fallback: false,
         on_no_match: RouteNoMatch::Default,
-        member_responsibilities: vec![],
         classifier: None,
     });
     cfg.routing.basic_routing = Some(BasicRoutingConfig::default());

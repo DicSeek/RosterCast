@@ -269,8 +269,7 @@ pub fn preview_route_decision(
         },
     };
 
-    if let Some(group) = group.filter(|g| g.strategy == crate::config::RouteGroupStrategy::HybridV1)
-    {
+    if let Some(group) = group {
         let protocols: &[_] = match inbound {
             PreviewInbound::Responses => &[Protocol::Responses],
             PreviewInbound::Chat if req.required_capabilities.structured_output => {
@@ -790,21 +789,17 @@ mod preview_tests {
             id: other.id.clone(),
         };
         config.route_groups = vec![RouteGroup {
-            strategy: Default::default(),
             hard_rules: Vec::new(),
             roles: Vec::new(),
-            legacy_snapshot: None,
             id: "preview".into(),
             name: "Preview".into(),
             description: String::new(),
             enabled: true,
             members: vec![native.clone(), other.clone()],
-            rules: vec![],
             default_member: native.clone(),
             default_fallbacks: Vec::new(),
             allow_member_fallback: false,
             on_no_match: RouteNoMatch::Default,
-            member_responsibilities: vec![],
             classifier: None,
         }];
         config.validate_structure().unwrap();

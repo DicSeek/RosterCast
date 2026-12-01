@@ -402,8 +402,8 @@ export function ProvidersPage({
         ...group.members,
         group.default_member,
         ...(group.default_fallbacks ?? []),
-        ...group.rules.flatMap((rule) => [rule.target, ...(rule.fallback_members ?? [])]),
-        ...(group.member_responsibilities ?? []).map((role) => role.member),
+        ...(group.hard_rules ?? []).flatMap((rule) => [rule.target, ...(rule.fallback_members ?? [])]),
+        ...(group.roles ?? []).flatMap((role) => [role.target, ...(role.fallback_members ?? [])]),
         ...(group.classifier ? [group.classifier.model] : []),
       ].filter(matches);
       const labels = [...new Set(members.map((member) => `${member.provider}/${member.id}`))];

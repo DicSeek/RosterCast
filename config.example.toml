@@ -58,12 +58,10 @@ unrecognized_model_policy = "reject"
 # "gpt-4o-mini" = "fast"
 # "claude-3-5-haiku-latest" = "fast"
 
-# Route-group runtime classifier guidance (`[[route_groups]].classifier.mode`):
-# If omitted, mode defaults to "after_rules": local deterministic rules (including
-# difficulty conditions) run first, and the LLM classifier is called only on no match.
-# Explicit "before_rules" remains supported for existing configs; it calls the LLM
-# classifier first on each new unbound request, then falls back to deterministic rules
-# only if the classifier fails or does not decide. This adds latency and upstream cost.
+# Route-group optional remote classifier (`[[route_groups]].classifier`):
+# Disabled by default to keep routing local-first with zero extra API cost.
+# When enabled, local hard_rules and role evidence always run first; the remote
+# classifier is only called if the local layers return Undecided.
 
 # --- Upstream Providers ---
 # `base_url` must be the protocol root including version segment (e.g. https://host.example/v1),

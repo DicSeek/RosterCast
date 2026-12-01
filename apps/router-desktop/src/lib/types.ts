@@ -122,11 +122,6 @@ export interface RouteRule {
   fallback_members?: RouteMember[];
 }
 
-export interface MemberResponsibility {
-  member: RouteMember;
-  responsibility: string;
-}
-
 export interface AiRouteDraftRequest {
   description: string;
   members: RouteMember[];
@@ -139,20 +134,17 @@ export interface AiRouteDraftResponse {
   warnings: string[];
 }
 
-export type ClassifierMode = "after_rules" | "before_rules";
 export type ClassifierFallback = "fallback_to_rules_or_default" | "reject";
 
 export interface RouteClassifierConfig {
   enabled: boolean;
   model: RouteMember;
-  mode: ClassifierMode;
   timeout_ms: number;
   max_input_chars: number;
   on_error: ClassifierFallback;
   include_member_responsibilities: boolean;
 }
 
-export type RouteGroupStrategy = "legacy" | "hybrid_v1";
 export type RoleBuiltinTemplate = "engineering_analysis" | "writing_translation" | "general_light";
 
 export interface RoleActionObjectPattern {
@@ -184,34 +176,18 @@ export interface RouteRoleConfig {
   negative_examples?: string[];
 }
 
-export interface LegacyRouteGroupSnapshot {
-  original_group?: RouteGroup | null;
-  rules: RouteRule[];
-  default_member: RouteMember;
-  default_fallbacks?: RouteMember[];
-  allow_member_fallback: boolean;
-  on_no_match: "default" | "reject";
-  member_responsibilities?: MemberResponsibility[];
-  classifier?: RouteClassifierConfig | null;
-}
-
 export interface RouteGroup {
   id: string;
   name: string;
   description: string;
   enabled: boolean;
   members: RouteMember[];
-  rules: RouteRule[];
-  /** Omitted by Rust for legacy groups; never infer hybrid from other fields. */
-  strategy?: RouteGroupStrategy;
   hard_rules?: RouteRule[];
   roles?: RouteRoleConfig[];
-  legacy_snapshot?: LegacyRouteGroupSnapshot | null;
   default_member: RouteMember;
   default_fallbacks?: RouteMember[];
   allow_member_fallback?: boolean;
   on_no_match: "default" | "reject";
-  member_responsibilities?: MemberResponsibility[];
   classifier?: RouteClassifierConfig | null;
 }
 
@@ -298,22 +274,6 @@ export interface RoutingAudit {
   classifier_invoked?: boolean | null;
   used_fallback?: boolean | null;
   routing_duration_us?: number | null;
-}
-
-export interface MigrationDraftOutcome {
-  candidate_group: RouteGroup | null;
-  diff_notices: string[];
-  warnings: string[];
-  error: string | null;
-}
-
-export type ReplayChange = "outcome" | "selected_member" | "matched_rule" | "decision_layer" | "remote_classifier" | "decision_reason";
-export interface ReplayComparisonItem {
-  case_index: number;
-  legacy: PreviewRouteResult;
-  candidate: PreviewRouteResult;
-  changed: boolean;
-  changes: ReplayChange[];
 }
 
 export interface RouteExampleCheck {
