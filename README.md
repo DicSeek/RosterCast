@@ -1,5 +1,7 @@
 # RosterCast
 
+**中文** | [English](README.en.md)
+
 **本地大模型智能路由网关 · Rust + Tauri v2 Windows 桌面端**
 
 RosterCast 是一个运行在本机回环地址（`127.0.0.1`）的大模型智能路由网关。它坐在你的 AI 客户端（Claude Desktop、Claude Code、Codex、Antigravity、OpenCode 等）和上游模型供应商之间，**自动把简单问答、润色翻译交给快且便宜的模型，把写代码、排错、架构设计与复杂推理交给旗舰模型**——也可以按你自定义的“团队分工”把不同任务分给不同模型。
