@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,10 @@ use super::{
 
 pub const MAX_SHADOW_LOG_LINES: usize = 10_000;
 const SHADOW_LOG_KEEP_LINES: usize = 5_000;
+const BALANCED_COST_WEIGHT: f64 = 0.25;
+const BALANCED_LATENCY_WEIGHT: f64 = 0.15;
+
+static SHADOW_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BanditShadowCandidateScore {
@@ -149,20 +154,46 @@ pub(crate) fn compact_shadow_log_if_needed(path: &Path) -> Result<usize, String>
         .map_err(|e| format!("failed to read bandit shadow log: {e}"))?;
     let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
     if lines.len() <= MAX_SHADOW_LOG_LINES {
-        return Ok(lines.len());
+        return Ok(count_decision_lines(&lines));
     }
     let kept = &lines[lines.len() - SHADOW_LOG_KEEP_LINES..];
     let mut out = kept.join("\n");
     out.push('\n');
-    let tmp = path.with_extension("jsonl.tmp");
-    std::fs::write(&tmp, out.as_bytes())
-        .map_err(|e| format!("failed to write compacted shadow log: {e}"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("bandit_shadow.jsonl");
+    let seq = SHADOW_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(out.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("failed to write compacted shadow log: {err}"));
+    }
     std::fs::rename(&tmp, path).or_else(|_| {
         let _ = std::fs::remove_file(path);
-        std::fs::rename(&tmp, path)
-            .map_err(|e| format!("failed to commit compacted shadow log: {e}"))
+        std::fs::rename(&tmp, path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("failed to commit compacted shadow log: {e}")
+        })
     })?;
-    Ok(kept.len())
+    Ok(count_decision_lines(kept))
+}
+
+fn count_decision_lines(lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .filter(|line| {
+            serde_json::from_str::<BanditShadowRecord>(line)
+                .map(|r| r.kind == ShadowRecordKind::Decision)
+                .unwrap_or(false)
+        })
+        .count()
 }
 
 pub fn count_shadow_log_entries(path: &Path) -> usize {
@@ -519,27 +550,113 @@ fn build_recommendation(
             "当前仅积累 {total_decisions} 条多候选决策，样本量偏少（建议至少在 Shadow 模式运行 30～100 条请求后再调整遗忘因子或开启 Active）。"
         );
     }
-    let best = replays
+    // Compare `avg_reward` strictly across presets sharing the same balanced reward weights
+    // (0.25 cost / 0.15 latency) so forgetting-factor selection is apples-to-apples rather than
+    // biased by differing penalty weight sums.
+    let best_balanced = replays
         .iter()
-        .filter(|r| r.matched_decisions >= 10 && r.avg_reward.is_some())
+        .filter(|r| {
+            r.matched_decisions >= 10
+                && r.avg_reward.is_some()
+                && (r.cost_weight - BALANCED_COST_WEIGHT).abs() < 1e-9
+                && (r.latency_weight - BALANCED_LATENCY_WEIGHT).abs() < 1e-9
+        })
         .max_by(|a, b| {
             a.avg_reward
                 .unwrap_or(f64::NEG_INFINITY)
                 .total_cmp(&b.avg_reward.unwrap_or(f64::NEG_INFINITY))
         });
-    match best {
+
+    let mut alt_notes: Vec<String> = Vec::new();
+    if let Some(cost_p) = replays
+        .iter()
+        .find(|r| r.preset_name.starts_with("cost_focused") && r.matched_decisions >= 10)
+    {
+        if let Some(cost) = cost_p.avg_cost_usd {
+            alt_notes.push(format!("省钱向参考均值费用 ${cost:.5}"));
+        }
+    }
+    if let Some(speed_p) = replays
+        .iter()
+        .find(|r| r.preset_name.starts_with("speed_focused") && r.matched_decisions >= 10)
+    {
+        if let Some(ttft) = speed_p.avg_ttft_ms {
+            alt_notes.push(format!("提速向参考均值首字 {ttft}ms"));
+        }
+    }
+    let alt_suffix = if alt_notes.is_empty() {
+        String::new()
+    } else {
+        format!("（{}）", alt_notes.join("；"))
+    };
+
+    match best_balanced {
         Some(top) => format!(
-            "离线回放中 '{}' 表现最优（匹配 {} 条，均值回报 {:.3}，discount_factor={}, cost_weight={}, latency_weight={}）；当前影子一致率 {}。",
+            "同权重均衡口径下 '{}' 表现最优（匹配 {} 条，均值回报 {:.3}，discount_factor={}）；当前影子一致率 {}{}。",
             top.preset_name,
             top.matched_decisions,
             top.avg_reward.unwrap_or(0.0),
             top.discount_factor,
-            top.cost_weight,
-            top.latency_weight,
             agreement_rate_pct
                 .map(|v| format!("{v:.1}%"))
-                .unwrap_or_else(|| "暂无".into())
+                .unwrap_or_else(|| "暂无".into()),
+            alt_suffix,
         ),
-        None => "各预设匹配样本不足，建议继续在 Shadow 模式下收集多候选流量。".to_string(),
+        None => "均衡权重预设匹配样本不足（Shadow 模式下若基线很少切换渠道，匹配率会偏低），建议继续收集多候选流量后再评估。".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_recommendation_compares_same_reward_scale_only() {
+        let replays = vec![
+            ShadowPolicyReplay {
+                preset_name: "stationary_1.00".into(),
+                discount_factor: 1.00,
+                exploration_alpha: 0.35,
+                cost_weight: 0.25,
+                latency_weight: 0.15,
+                matched_decisions: 40,
+                match_rate_pct: 50.0,
+                avg_reward: Some(0.71),
+                avg_ttft_ms: Some(600),
+                avg_cost_usd: Some(0.002),
+                success_rate_pct: Some(98.0),
+            },
+            ShadowPolicyReplay {
+                preset_name: "discounted_balanced_0.99".into(),
+                discount_factor: 0.99,
+                exploration_alpha: 0.35,
+                cost_weight: 0.25,
+                latency_weight: 0.15,
+                matched_decisions: 42,
+                match_rate_pct: 52.5,
+                avg_reward: Some(0.78),
+                avg_ttft_ms: Some(500),
+                avg_cost_usd: Some(0.0018),
+                success_rate_pct: Some(99.0),
+            },
+            ShadowPolicyReplay {
+                preset_name: "cost_focused_0.99".into(),
+                discount_factor: 0.99,
+                exploration_alpha: 0.25,
+                cost_weight: 0.50,
+                latency_weight: 0.10,
+                matched_decisions: 35,
+                match_rate_pct: 43.75,
+                avg_reward: Some(0.95),
+                avg_ttft_ms: Some(700),
+                avg_cost_usd: Some(0.0011),
+                success_rate_pct: Some(97.0),
+            },
+        ];
+
+        let rec = build_recommendation(80, Some(62.5), &replays);
+        assert!(rec.contains("discounted_balanced_0.99"), "got: {rec}");
+        assert!(!rec.contains("'cost_focused_0.99' 表现最优"), "got: {rec}");
+        assert!(rec.contains("$0.00110"), "got: {rec}");
     }
 }

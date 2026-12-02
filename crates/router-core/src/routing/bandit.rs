@@ -542,6 +542,10 @@ impl BanditRouter {
     /// Attaches a sanitized JSONL log path (`bandit_shadow.jsonl`) for Shadow/Active decision records.
     /// Does not create or write the file until a non-`Off` decision completes.
     pub fn attach_shadow_log(&self, path: PathBuf) -> Result<usize, String> {
+        let mut path_guard = self
+            .shadow_log_path
+            .lock()
+            .expect("bandit shadow path mutex poisoned");
         let count = if path.exists() {
             shadow::count_shadow_log_entries(&path)
         } else {
@@ -551,10 +555,7 @@ impl BanditRouter {
             let mut inner = self.inner.lock().expect("bandit mutex poisoned");
             inner.shadow_log_entries = count;
         }
-        *self
-            .shadow_log_path
-            .lock()
-            .expect("bandit shadow path mutex poisoned") = Some(path);
+        *path_guard = Some(path);
         Ok(count)
     }
 
@@ -566,15 +567,20 @@ impl BanditRouter {
     }
 
     pub fn reset(&self) -> Result<(), String> {
+        let shadow_guard = self
+            .shadow_log_path
+            .lock()
+            .expect("bandit shadow path mutex poisoned");
         {
             let mut inner = self.inner.lock().expect("bandit mutex poisoned");
             *inner = BanditInner::default();
         }
-        if let Some(shadow_path) = self.shadow_log_path() {
+        if let Some(shadow_path) = shadow_guard.as_ref() {
             if shadow_path.exists() {
                 let _ = std::fs::remove_file(shadow_path);
             }
         }
+        drop(shadow_guard);
         self.save_if_attached()
     }
 
@@ -1044,11 +1050,15 @@ impl BanditRouter {
     }
 
     fn append_shadow_record_if_attached(&self, record: BanditShadowRecord) {
-        let Some(path) = self.shadow_log_path() else {
+        let path_guard = self
+            .shadow_log_path
+            .lock()
+            .expect("bandit shadow path mutex poisoned");
+        let Some(path) = path_guard.as_ref() else {
             return;
         };
         let is_decision = record.kind == ShadowRecordKind::Decision;
-        if let Err(err) = shadow::append_shadow_record(&path, &record) {
+        if let Err(err) = shadow::append_shadow_record(path, &record) {
             tracing::warn!(error = %err, "写入 Bandit Shadow 决策日志失败");
             return;
         }
@@ -1067,9 +1077,9 @@ impl BanditRouter {
             }
         };
         if should_compact {
-            if let Ok(kept) = shadow::compact_shadow_log_if_needed(&path) {
+            if let Ok(kept_decisions) = shadow::compact_shadow_log_if_needed(path) {
                 let mut inner = self.inner.lock().expect("bandit mutex poisoned");
-                inner.shadow_log_entries = kept.min(inner.shadow_log_entries);
+                inner.shadow_log_entries = kept_decisions;
             }
         }
     }
