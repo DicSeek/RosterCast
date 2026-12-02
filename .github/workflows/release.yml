@@ -33,7 +33,7 @@ jobs:
           - platform: macos-latest
             target: x86_64-apple-darwin
             bundles: "dmg"
-            tauri_extra_args: "--no-default-features --features custom-protocol"
+            tauri_extra_args: "--features custom-protocol -- --no-default-features"
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 60
 
