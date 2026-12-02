@@ -2,7 +2,7 @@ use tauri::{AppHandle, State};
 
 use router_core::controller::GatewayStatus;
 use router_core::routing::{PreviewRouteInput, PreviewRouteResult, RuntimeModeOverride};
-use router_core::telemetry::{MetricsSummary, RequestTelemetry};
+use router_core::telemetry::{MetricsSummary, RequestTelemetry, SavingsLedgerSnapshot};
 
 use crate::mock_server::{build_mock_config, build_mock_secrets, MockDemoStatus};
 use crate::storage::load_or_init_config_outcome;
@@ -127,6 +127,31 @@ pub async fn get_metrics_summary(state: State<'_, DesktopState>) -> Result<Metri
 }
 
 #[tauri::command]
+pub async fn get_savings_ledger(
+    state: State<'_, DesktopState>,
+    days: Option<usize>,
+    utc_offset_minutes: Option<i32>,
+) -> Result<SavingsLedgerSnapshot, String> {
+    Ok(state
+        .controller
+        .telemetry()
+        .ledger()
+        .snapshot(days.unwrap_or(7), utc_offset_minutes.unwrap_or(0)))
+}
+
+#[tauri::command]
+pub async fn reset_savings_ledger(
+    state: State<'_, DesktopState>,
+    days: Option<usize>,
+    utc_offset_minutes: Option<i32>,
+) -> Result<SavingsLedgerSnapshot, String> {
+    let telemetry = state.controller.telemetry();
+    let ledger = telemetry.ledger();
+    ledger.reset()?;
+    Ok(ledger.snapshot(days.unwrap_or(7), utc_offset_minutes.unwrap_or(0)))
+}
+
+#[tauri::command]
 pub async fn clear_recent_requests(state: State<'_, DesktopState>) -> Result<(), String> {
     state.controller.telemetry().clear_recent();
     Ok(())
@@ -149,6 +174,12 @@ pub async fn start_mock_demo_mode(
         .reload_config(mock_cfg, state.secrets.as_ref())
         .await?;
     let gw_status = state.controller.start(state.secrets.as_ref()).await?;
+    // 离线演示模式的模拟流量不计入持久化 7 天真实账本，避免污染真实省钱数据。
+    state
+        .controller
+        .telemetry()
+        .ledger()
+        .set_recording_enabled(false);
     let mock_status = state.mock_server.status().await;
     emit_status(&app, &gw_status);
     Ok((gw_status, mock_status))
@@ -161,6 +192,11 @@ pub async fn stop_mock_demo_mode(
 ) -> Result<(GatewayStatus, MockDemoStatus), String> {
     state.secrets.set_mock_overrides(None);
     state.mock_server.stop().await;
+    state
+        .controller
+        .telemetry()
+        .ledger()
+        .set_recording_enabled(true);
     let _ = state.controller.stop().await;
 
     let outcome = load_or_init_config_outcome();

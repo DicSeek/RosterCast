@@ -12,6 +12,7 @@ import type {
   MockDemoStatus,
   RequestTelemetry,
   RuntimeModeOverride,
+  SavingsLedgerSnapshot,
   SecretStatusItem,
 } from "./lib/types";
 import { ClientsPage } from "./pages/ClientsPage";
@@ -43,8 +44,11 @@ const EMPTY_METRICS: MetricsSummary = {
   flagship_requests: 0,
   total_input_tokens: 0,
   total_output_tokens: 0,
+  flash_tokens: 0,
+  flagship_tokens: 0,
   unknown_usage_requests: 0,
   no_pricing_requests: 0,
+  estimated_only_requests: 0,
   total_actual_cost_usd: 0,
   total_estimated_cost_usd: 0,
   comparable_requests: 0,
@@ -53,6 +57,15 @@ const EMPTY_METRICS: MetricsSummary = {
   estimated_savings_usd: 0,
   estimated_savings_pct: null,
   cost_has_unknowns: false,
+  flash_avg_ttft_ms: null,
+  flagship_avg_ttft_ms: null,
+  flash_ttft_samples: 0,
+  flagship_ttft_samples: 0,
+  ttft_saved_per_flash_ms: null,
+  ttft_speedup_ratio: null,
+  estimated_total_ttft_saved_ms: null,
+  flash_avg_duration_ms: null,
+  flagship_avg_duration_ms: null,
 };
 
 /** 界面只保留最近这么多条遥测；后端环形缓冲最多 500 条，导出诊断不受影响。 */
@@ -69,6 +82,7 @@ export function App() {
   const [configPath, setConfigPath] = useState("");
   const [secretStatuses, setSecretStatuses] = useState<SecretStatusItem[]>([]);
   const [metrics, setMetrics] = useState<MetricsSummary>(EMPTY_METRICS);
+  const [ledger, setLedger] = useState<SavingsLedgerSnapshot | null>(null);
   const [requests, setRequests] = useState<RequestTelemetry[]>([]);
   const [mockStatus, setMockStatus] = useState<MockDemoStatus>({
     active: false,
@@ -106,14 +120,20 @@ export function App() {
     acceptConfigPayload(await api.getConfig());
   }, [acceptConfigPayload]);
 
+  const refreshLedger = useCallback(async () => {
+    const snap = await api.getSavingsLedger(7);
+    setLedger(snap);
+  }, []);
+
   const refreshAll = useCallback(async () => {
     try {
-      const [st, cfgPayload, secs, met, reqs, mock, settings] =
+      const [st, cfgPayload, secs, met, led, reqs, mock, settings] =
         await Promise.all([
           api.getGatewayStatus(),
           api.getConfig(),
           api.listSecretStatuses(),
           api.getMetricsSummary(),
+          api.getSavingsLedger(7),
           api.getRecentRequests(RECENT_TRAFFIC_LIMIT),
           api.getMockDemoStatus(),
           api.getAppSettings(),
@@ -122,6 +142,7 @@ export function App() {
       acceptConfigPayload(cfgPayload);
       setSecretStatuses(secs);
       setMetrics(met);
+      setLedger(led);
       setRequests(reqs);
       setMockStatus(mock);
       setAppSettings(settings);
@@ -181,7 +202,17 @@ export function App() {
         }
       }),
     );
-    track(api.onMetricsUpdated((m) => setMetrics(m)));
+    track(
+      api.onMetricsUpdated((m) => {
+        setMetrics(m);
+        void api
+          .getSavingsLedger(7)
+          .then((snap) => {
+            if (!cancelled) setLedger(snap);
+          })
+          .catch(() => {});
+      }),
+    );
     return () => {
       cancelled = true;
       unlistens.forEach((fn) => fn());
@@ -219,6 +250,7 @@ export function App() {
       setMockStatus(mock);
       await refreshConfig();
       await refreshSecrets();
+      await refreshLedger().catch(() => {});
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -235,6 +267,7 @@ export function App() {
       setMockStatus(mock);
       await refreshConfig();
       await refreshSecrets();
+      await refreshLedger().catch(() => {});
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -293,6 +326,11 @@ export function App() {
     setAppSettings(saved);
   };
 
+  const handleResetLedger = async () => {
+    const fresh = await api.resetSavingsLedger(7);
+    setLedger(fresh);
+  };
+
   const handleToggleTheme = () => {
     const order: AppSettings["theme"][] = ["system", "light", "dark"];
     const next = order[(order.indexOf(appSettings.theme) + 1) % order.length];
@@ -342,6 +380,7 @@ export function App() {
           config={config}
           status={status}
           metrics={metrics}
+          ledger={ledger}
           requests={requests}
           mockStatus={mockStatus}
           onChangeMode={handleChangeMode}
@@ -349,6 +388,8 @@ export function App() {
           onStartMock={handleStartMock}
           onStopMock={handleStopMock}
           onGoPricing={() => setActiveTab("providers")}
+          onGoSettings={() => setActiveTab("settings")}
+          onResetLedger={handleResetLedger}
           mockBusy={mockBusy}
         />
       )}
@@ -369,6 +410,8 @@ export function App() {
         <TrafficPage
           requests={requests}
           metrics={metrics}
+          ledger={ledger}
+          mockActive={mockStatus.active}
           config={config}
           paused={trafficPaused}
           onTogglePause={() => setTrafficPaused((p) => !p)}

@@ -28,6 +28,7 @@ import type {
   RequestTelemetry,
   RuntimeModeOverride,
   SaveConfigResult,
+  SavingsLedgerSnapshot,
   SecretStatusItem,
   SemanticEngineStatus,
   SemanticMemorySummary,
@@ -94,6 +95,22 @@ export const api = {
       limit === undefined ? {} : { limit },
     ),
   getMetricsSummary: () => invoke<MetricsSummary>("get_metrics_summary"),
+  getSavingsLedger: (
+    days = 7,
+    utcOffsetMinutes = -new Date().getTimezoneOffset(),
+  ) =>
+    invoke<SavingsLedgerSnapshot>("get_savings_ledger", {
+      days,
+      utcOffsetMinutes,
+    }),
+  resetSavingsLedger: (
+    days = 7,
+    utcOffsetMinutes = -new Date().getTimezoneOffset(),
+  ) =>
+    invoke<SavingsLedgerSnapshot>("reset_savings_ledger", {
+      days,
+      utcOffsetMinutes,
+    }),
   clearRecentRequests: () => invoke<void>("clear_recent_requests"),
 
   recordSemanticFeedback: (

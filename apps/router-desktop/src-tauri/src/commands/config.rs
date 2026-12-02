@@ -110,6 +110,11 @@ pub(crate) async fn save_and_reload_config_inner(
     // Failed validation, listener reservation or storage must not stop mock mode.
     state.secrets.set_mock_overrides(None);
     state.mock_server.stop().await;
+    state
+        .controller
+        .telemetry()
+        .ledger()
+        .set_recording_enabled(true);
 
     *state.config_load_warning.write().expect("warning lock") = None;
     Ok(SaveConfigResult { status, warnings })
@@ -543,6 +548,7 @@ mod tests {
         secrets.set_mock_overrides(Some(build_mock_secrets()));
 
         let controller = Arc::new(GatewayController::new(mock_cfg));
+        controller.telemetry().ledger().set_recording_enabled(false);
         let gw_status = controller
             .start(secrets.as_ref())
             .await
@@ -581,6 +587,10 @@ mod tests {
         assert_eq!(after_gw.listen_addr, original_addr);
         let after_mock = state.mock_server.status().await;
         assert!(after_mock.active);
+        assert!(
+            !state.controller.telemetry().ledger().is_recording_enabled(),
+            "failed reload must not re-enable real ledger recording while mock mode is still active"
+        );
 
         let _ = state.controller.stop().await;
         state.mock_server.stop().await;

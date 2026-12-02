@@ -313,7 +313,55 @@ export function ModelTable({
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-slate-500">
+                        缓存读单价 (USD/1M，可选)
+                      </span>
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={m.cache_read_price_per_million_usd ?? ""}
+                        placeholder={
+                          proto === "messages"
+                            ? "默认 0.10× 输入价"
+                            : "默认 0.25× 输入价"
+                        }
+                        onChange={(e) =>
+                          onUpdate(idx, {
+                            cache_read_price_per_million_usd:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value),
+                          })
+                        }
+                        className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-slate-500">
+                        缓存写单价 (USD/1M，可选)
+                      </span>
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={m.cache_write_price_per_million_usd ?? ""}
+                        placeholder={
+                          proto === "messages"
+                            ? "默认 1.25× 输入价"
+                            : "默认 1.00× 输入价"
+                        }
+                        onChange={(e) =>
+                          onUpdate(idx, {
+                            cache_write_price_per_million_usd:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value),
+                          })
+                        }
+                        className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                      />
+                    </label>
                     <label className="space-y-1">
                       <span className="text-[11px] text-slate-500">
                         推理等级（默认跟随客户端，选中则强制覆盖）

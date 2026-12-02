@@ -3,20 +3,20 @@ import type { Protocol, Tier } from "../lib/types";
 export function TierBadge({ tier }: { tier: Tier | null | undefined }) {
   if (!tier) {
     return (
-      <span className="inline-flex items-center rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-white/[0.08] dark:text-slate-400">
+      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-white/[0.08] dark:text-slate-400">
         —
       </span>
     );
   }
   if (tier === "flash") {
     return (
-      <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
         轻量
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-full bg-[#5856d6]/12 px-2 py-0.5 text-[11px] font-medium text-[#5856d6] dark:text-[#a5a3ff]">
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#5856d6]/12 px-2 py-0.5 text-[11px] font-medium text-[#5856d6] dark:text-[#a5a3ff]">
       旗舰
     </span>
   );
@@ -25,13 +25,13 @@ export function TierBadge({ tier }: { tier: Tier | null | undefined }) {
 export function ProtocolBadge({ protocol }: { protocol: Protocol }) {
   if (protocol === "responses") {
     return (
-      <span className="inline-flex items-center rounded-full bg-[#007aff]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#007aff] dark:text-[#64d2ff]">
+      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#007aff]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#007aff] dark:text-[#64d2ff]">
         Responses
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-full bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300">
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300">
       Messages
     </span>
   );
@@ -58,7 +58,7 @@ export function StatusBadge({ status }: { status: string }) {
 
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${styles}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${styles}`}
     >
       {label}
     </span>

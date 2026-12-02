@@ -10,6 +10,7 @@ import {
 import { formatUsd, TierBadge } from "../components/Badges";
 import { SavingsBillCard } from "../components/SavingsBillCard";
 import { api } from "../lib/tauri";
+import { detectRoutingPreset } from "../lib/routingPresets";
 import { routingReasonLabel } from "../lib/routingReason";
 import type {
   Config,
@@ -20,12 +21,14 @@ import type {
   Protocol,
   RequestTelemetry,
   RuntimeModeOverride,
+  SavingsLedgerSnapshot,
 } from "../lib/types";
 
 interface DashboardPageProps {
   config: Config | null;
   status: GatewayStatus;
   metrics: MetricsSummary;
+  ledger: SavingsLedgerSnapshot | null;
   requests: RequestTelemetry[];
   mockStatus: MockDemoStatus;
   onChangeMode: (mode: RuntimeModeOverride) => Promise<void>;
@@ -33,6 +36,8 @@ interface DashboardPageProps {
   onStartMock: () => Promise<void>;
   onStopMock: () => Promise<void>;
   onGoPricing: () => void;
+  onGoSettings: () => void;
+  onResetLedger: () => Promise<void>;
   mockBusy: boolean;
 }
 
@@ -63,6 +68,7 @@ export function DashboardPage({
   config,
   status,
   metrics,
+  ledger,
   requests,
   mockStatus,
   onChangeMode,
@@ -70,6 +76,8 @@ export function DashboardPage({
   onStartMock,
   onStopMock,
   onGoPricing,
+  onGoSettings,
+  onResetLedger,
   mockBusy,
 }: DashboardPageProps) {
   const [protocol, setProtocol] = useState<Protocol>("responses");
@@ -271,6 +279,28 @@ export function DashboardPage({
           </div>
         )}
 
+        {autoTarget === "auto" && config && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.05] pt-2.5 text-xs text-stone-500 dark:border-white/[0.07] dark:text-stone-400">
+            <span>
+              当前场景预设：
+              <strong className="ml-1 text-stone-800 dark:text-stone-100">
+                {detectRoutingPreset(config.routing)?.name ?? "自定义高级组合"}
+              </strong>
+              <span className="ml-2 text-[11px] text-stone-400 dark:text-stone-500">
+                {detectRoutingPreset(config.routing)?.summary ??
+                  "已在设置页开启自定义分流或实验性选项"}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={onGoSettings}
+              className="text-[11px] font-medium text-[#ff6b4a] hover:underline dark:text-[#fb923c]"
+            >
+              切换场景预设 →
+            </button>
+          </div>
+        )}
+
         {autoTarget === "auto" && status.mode_override !== "auto" && (
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200">
             <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -387,11 +417,14 @@ export function DashboardPage({
         </div>
       </div>
 
-      {/* Visual Savings Bill */}
+      {/* Visual 7-Day Savings & Speedup Ledger */}
       <SavingsBillCard
         metrics={metrics}
+        ledger={ledger}
         requests={requests}
+        mockActive={mockStatus.active}
         onGoPricing={onGoPricing}
+        onResetLedger={onResetLedger}
       />
 
       {/* Quick Route Decision Previewer */}
@@ -523,11 +556,14 @@ export function DashboardPage({
                   <span className="text-slate-500">供应商</span>
                   <span className="font-mono">{preview.selected_provider}</span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">原因码</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="shrink-0 text-slate-500">原因码</span>
                   <span className="inline-flex items-center gap-1 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[11px] dark:bg-slate-800">
-                    <Zap className="h-3 w-3 text-amber-500" />
-                    {routingReasonLabel(preview.reason_code)} <code className="font-mono text-[10px]">({preview.reason_code})</code>
+                    <Zap className="h-3 w-3 shrink-0 text-amber-500" />
+                    <span>
+                      {routingReasonLabel(preview.reason_code)}{" "}
+                      <code className="font-mono text-[10px]">({preview.reason_code})</code>
+                    </span>
                   </span>
                 </div>
                 <div className="flex items-center justify-between">

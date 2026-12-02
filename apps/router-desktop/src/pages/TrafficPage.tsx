@@ -9,12 +9,21 @@ import {
 } from "../components/Badges";
 import { SavingsBillCard } from "../components/SavingsBillCard";
 import { TrafficFeedbackPanel } from "../components/TrafficFeedbackPanel";
-import type { Config, MetricsSummary, Protocol, RequestTelemetry, Tier } from "../lib/types";
+import type {
+  Config,
+  MetricsSummary,
+  Protocol,
+  RequestTelemetry,
+  SavingsLedgerSnapshot,
+  Tier,
+} from "../lib/types";
 import { routingReasonLabel } from "../lib/routingReason";
 
 interface TrafficPageProps {
   requests: RequestTelemetry[];
   metrics: MetricsSummary;
+  ledger: SavingsLedgerSnapshot | null;
+  mockActive?: boolean;
   config: Config | null;
   paused: boolean;
   onTogglePause: () => void;
@@ -26,6 +35,25 @@ interface TrafficPageProps {
 function classifierLabel(item: RequestTelemetry): string | null {
   const classified = item.matched_rule === "llm_classifier" || /^group:[^:]+:llm(?::fallback)?$/.test(item.reason_code);
   return classified ? `LLM 分类器${item.reason_code.endsWith(":fallback") ? " · 已触发组内备选回退" : ""}` : null;
+}
+
+function costStatusLabel(status: RequestTelemetry["cost_status"]): string {
+  switch (status) {
+    case "reconciled":
+      return "实测对账 (reconciled)";
+    case "estimated_only":
+      return "本地兜底估算 (estimated_only)";
+    case "unknown_usage":
+      return "缺少用量 (unknown_usage)";
+    case "no_pricing":
+      return "未填单价 (no_pricing)";
+  }
+}
+
+function formatCompactTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(n);
 }
 
 /** 一次最多渲染的行数；超出部分不做 DOM，避免每次遥测更新整表重排。 */
@@ -89,11 +117,39 @@ const TrafficRow = memo(function TrafficRow({
       <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
         {r.duration_ms}ms
       </td>
-      <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-        {r.usage.input_tokens ?? "?"} / {r.usage.output_tokens ?? "?"}
-      </td>
-      <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+      <td
+        className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums"
+        title={
+          r.cost_status === "estimated_only"
+            ? "上游流式响应未返回完整 usage，已按本地 UTF-8 字节数兜底估算"
+            : r.usage.cache_read_input_tokens || r.usage.cache_creation_input_tokens
+              ? `缓存命中 ${r.usage.cache_read_input_tokens ?? 0} / 缓存写入 ${r.usage.cache_creation_input_tokens ?? 0}`
+              : undefined
+        }
+      >
         <div>
+          {r.cost_status === "estimated_only" ? "~" : ""}
+          {r.usage.input_tokens ?? "?"} / {r.usage.output_tokens ?? "?"}
+        </div>
+        {(r.usage.cache_read_input_tokens ?? 0) > 0 && (
+          <div className="text-[10px] font-sans font-medium text-teal-600 dark:text-teal-400">
+            缓存 {formatCompactTokens(r.usage.cache_read_input_tokens ?? 0)}
+            {r.usage.input_tokens && r.usage.input_tokens > 0
+              ? ` (${Math.round(((r.usage.cache_read_input_tokens ?? 0) / r.usage.input_tokens) * 100)}%)`
+              : ""}
+          </div>
+        )}
+      </td>
+      <td
+        className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums"
+        title={
+          r.cost_status === "estimated_only"
+            ? "基于本地兜底估算 Token 计算（estimated_only）"
+            : undefined
+        }
+      >
+        <div>
+          {r.cost_status === "estimated_only" && r.actual_cost_usd !== null ? "~" : ""}
           {r.actual_cost_usd !== null
             ? formatUsd(r.actual_cost_usd)
             : formatUsd(r.estimated_cost_usd)}
@@ -116,6 +172,8 @@ const TrafficRow = memo(function TrafficRow({
 export function TrafficPage({
   requests,
   metrics,
+  ledger,
+  mockActive = false,
   config,
   paused,
   onTogglePause,
@@ -147,7 +205,9 @@ export function TrafficPage({
     <div className="flex h-full flex-col gap-4">
       <SavingsBillCard
         metrics={metrics}
+        ledger={ledger}
         requests={requests}
+        mockActive={mockActive}
         compact
         onGoPricing={onGoPricing}
       />
@@ -319,10 +379,24 @@ export function TrafficPage({
                 "输入 / 输出 Token",
                 `${selected.usage.input_tokens ?? "未知"} / ${selected.usage.output_tokens ?? "未知"}`,
               ],
+              ...(selected.usage.cache_read_input_tokens ||
+              selected.usage.cache_creation_input_tokens
+                ? [
+                    [
+                      "缓存命中 / 写入",
+                      `${selected.usage.cache_read_input_tokens ?? 0}${
+                        selected.usage.input_tokens &&
+                        selected.usage.cache_read_input_tokens
+                          ? ` (${Math.round((selected.usage.cache_read_input_tokens / selected.usage.input_tokens) * 100)}%)`
+                          : ""
+                      } / ${selected.usage.cache_creation_input_tokens ?? 0}`,
+                    ] as [string, string],
+                  ]
+                : []),
               ["估算费用", formatUsd(selected.estimated_cost_usd)],
               ["实测费用", formatUsd(selected.actual_cost_usd)],
               ["全旗舰基线", formatUsd(selected.baseline_flagship_cost_usd)],
-              ["计费状态", selected.cost_status],
+              ["计费状态", costStatusLabel(selected.cost_status)],
             ].map(([k, v]) => (
               <div key={k} className="flex items-start justify-between gap-2">
                 <span className="text-slate-500 dark:text-slate-400">{k}</span>

@@ -26,6 +26,7 @@ export interface GatewayStatus {
 
 export interface ServerConfig {
   listen: string;
+  allow_non_loopback?: boolean;
   token_env: string;
   token_source: SecretSource;
   responses: boolean;
@@ -82,6 +83,8 @@ export interface ModelConfig {
   capabilities: Capabilities;
   input_price_per_million_usd: number | null;
   output_price_per_million_usd: number | null;
+  cache_read_price_per_million_usd?: number | null;
+  cache_write_price_per_million_usd?: number | null;
 }
 
 export type ProviderSelectionPolicy = "config_order" | "balanced" | "fastest" | "cheapest";
@@ -93,6 +96,8 @@ export interface BanditRoutingConfig {
   cost_weight?: number;
   latency_weight?: number;
   min_observations_before_active?: number;
+  penalize_tool_errors?: boolean;
+  discount_factor?: number;
 }
 
 export interface BanditArmSnapshot {
@@ -109,6 +114,7 @@ export interface BanditStatsSnapshot {
   shadow_disagreements: number;
   agreement_rate: number | null;
   implicit_penalties_detected: number;
+  shadow_log_entries?: number;
   arms: BanditArmSnapshot[];
 }
 
@@ -352,6 +358,8 @@ export interface PreviewRouteResult extends RoutingAudit {
 export interface UsageStats {
   input_tokens: number | null;
   output_tokens: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
 }
 
 export interface RequestTelemetry extends RoutingAudit {
@@ -388,8 +396,13 @@ export interface MetricsSummary {
   flagship_requests: number;
   total_input_tokens: number;
   total_output_tokens: number;
+  total_cache_read_tokens?: number;
+  total_cache_creation_tokens?: number;
+  flash_tokens: number;
+  flagship_tokens: number;
   unknown_usage_requests: number;
   no_pricing_requests: number;
+  estimated_only_requests: number;
   total_actual_cost_usd: number;
   total_estimated_cost_usd: number;
   comparable_requests: number;
@@ -398,6 +411,47 @@ export interface MetricsSummary {
   estimated_savings_usd: number;
   estimated_savings_pct: number | null;
   cost_has_unknowns: boolean;
+  flash_avg_ttft_ms: number | null;
+  flagship_avg_ttft_ms: number | null;
+  flash_ttft_samples: number;
+  flagship_ttft_samples: number;
+  ttft_saved_per_flash_ms: number | null;
+  ttft_speedup_ratio: number | null;
+  estimated_total_ttft_saved_ms: number | null;
+  flash_avg_duration_ms: number | null;
+  flagship_avg_duration_ms: number | null;
+}
+
+export interface DailyLedgerEntry {
+  date: string;
+  label: string;
+  total_requests: number;
+  completed_requests: number;
+  flash_requests: number;
+  flagship_requests: number;
+  flash_tokens: number;
+  flagship_tokens: number;
+  cache_read_tokens?: number;
+  cache_creation_tokens?: number;
+  comparable_requests: number;
+  estimated_only_requests: number;
+  comparable_actual_cost_usd: number;
+  baseline_flagship_cost_usd: number;
+  estimated_savings_usd: number;
+  estimated_savings_pct: number | null;
+  flash_avg_ttft_ms: number | null;
+  flagship_avg_ttft_ms: number | null;
+  ttft_saved_per_flash_ms: number | null;
+  estimated_total_ttft_saved_ms: number | null;
+}
+
+export interface SavingsLedgerSnapshot {
+  window_days: number;
+  persisted: boolean;
+  recording_enabled: boolean;
+  active_days: number;
+  totals: MetricsSummary;
+  daily: DailyLedgerEntry[];
 }
 
 export interface MockDemoStatus {

@@ -107,6 +107,8 @@ pub async fn export_diagnostic_report(
     let cfg = state.controller.config_snapshot();
     let status = state.controller.status().await;
     let metrics = state.controller.telemetry().summary();
+    let ledger_7d = state.controller.telemetry().ledger().snapshot(7, 0);
+    let bandit_stats = state.controller.telemetry().bandit().stats();
     let recent = state.controller.telemetry().recent();
     let secret_statuses = state.secrets.list_statuses_for_config(&cfg);
     let sentinels = state.secrets.collect_active_sentinels(&cfg);
@@ -115,6 +117,8 @@ pub async fn export_diagnostic_report(
         "app_version": env!("CARGO_PKG_VERSION"),
         "gateway_status": status,
         "metrics_summary": metrics,
+        "savings_ledger_7d": ledger_7d,
+        "bandit_stats": bandit_stats,
         "secret_statuses": secret_statuses,
         "sanitized_config": diagnostic_config(&cfg),
         "recent_telemetry_count": recent.len(),

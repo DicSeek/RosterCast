@@ -181,6 +181,8 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 },
                 input_price_per_million_usd: Some(0.15),
                 output_price_per_million_usd: Some(0.60),
+                cache_read_price_per_million_usd: None,
+                cache_write_price_per_million_usd: None,
             },
             ModelConfig {
                 provider: "mock-responses".to_string(),
@@ -198,6 +200,8 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 },
                 input_price_per_million_usd: Some(2.50),
                 output_price_per_million_usd: Some(10.00),
+                cache_read_price_per_million_usd: None,
+                cache_write_price_per_million_usd: None,
             },
             ModelConfig {
                 provider: "mock-messages".to_string(),
@@ -215,6 +219,8 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 },
                 input_price_per_million_usd: Some(0.25),
                 output_price_per_million_usd: Some(1.25),
+                cache_read_price_per_million_usd: None,
+                cache_write_price_per_million_usd: None,
             },
             ModelConfig {
                 provider: "mock-messages".to_string(),
@@ -232,6 +238,8 @@ pub fn build_mock_config(listen: String, mock_addr: SocketAddr) -> Config {
                 },
                 input_price_per_million_usd: Some(3.00),
                 output_price_per_million_usd: Some(15.00),
+                cache_read_price_per_million_usd: None,
+                cache_write_price_per_million_usd: None,
             },
         ],
         route_groups: Vec::new(),

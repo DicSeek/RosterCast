@@ -180,6 +180,20 @@ pub fn run() {
     {
         tracing::warn!(error = %err, "加载在线学习权重失败，将使用内存模式");
     }
+    if let Err(err) = controller
+        .telemetry()
+        .bandit()
+        .attach_shadow_log(storage::app_data_dir().join("bandit_shadow.jsonl"))
+    {
+        tracing::warn!(error = %err, "挂载 Bandit 影子决策日志失败");
+    }
+    if let Err(err) = controller
+        .telemetry()
+        .ledger()
+        .attach_storage(storage::app_data_dir().join("savings_ledger.json"))
+    {
+        tracing::warn!(error = %err, "加载 7 天省钱与提速账本失败，将使用内存模式");
+    }
     // If a local ONNX model is configured or already downloaded on disk, load it in the background.
     {
         let semantic = controller.telemetry().semantic().clone();
@@ -418,6 +432,8 @@ pub fn run() {
             commands::check_route_group_examples,
             commands::get_recent_requests,
             commands::get_metrics_summary,
+            commands::get_savings_ledger,
+            commands::reset_savings_ledger,
             commands::clear_recent_requests,
             commands::record_semantic_feedback,
             commands::list_semantic_feedback,
@@ -493,6 +509,7 @@ mod tests {
             usage: UsageStats {
                 input_tokens: Some(100),
                 output_tokens: Some(50),
+                ..Default::default()
             },
             estimated_cost_usd: Some(0.0001),
             actual_cost_usd: Some(0.0001),

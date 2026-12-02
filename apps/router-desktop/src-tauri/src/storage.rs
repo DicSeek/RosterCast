@@ -152,6 +152,8 @@ pub fn default_starter_config() -> Config {
                 },
                 input_price_per_million_usd: Some(0.40),
                 output_price_per_million_usd: Some(1.60),
+                cache_read_price_per_million_usd: Some(0.10),
+                cache_write_price_per_million_usd: None,
             },
             ModelConfig {
                 provider: "openai-responses".to_string(),
@@ -169,6 +171,8 @@ pub fn default_starter_config() -> Config {
                 },
                 input_price_per_million_usd: Some(1.25),
                 output_price_per_million_usd: Some(10.00),
+                cache_read_price_per_million_usd: Some(0.125),
+                cache_write_price_per_million_usd: None,
             },
             ModelConfig {
                 provider: "anthropic-messages".to_string(),
@@ -186,6 +190,8 @@ pub fn default_starter_config() -> Config {
                 },
                 input_price_per_million_usd: Some(1.00),
                 output_price_per_million_usd: Some(5.00),
+                cache_read_price_per_million_usd: Some(0.10),
+                cache_write_price_per_million_usd: Some(1.25),
             },
             ModelConfig {
                 provider: "anthropic-messages".to_string(),
@@ -203,6 +209,8 @@ pub fn default_starter_config() -> Config {
                 },
                 input_price_per_million_usd: Some(15.00),
                 output_price_per_million_usd: Some(75.00),
+                cache_read_price_per_million_usd: Some(1.50),
+                cache_write_price_per_million_usd: Some(18.75),
             },
         ],
         route_groups: Vec::new(),
