@@ -187,7 +187,7 @@ export function Layout({
           </button>
           <div className="mt-2.5 flex items-center justify-between px-1 text-[11px] text-stone-400">
             <span>仅本机运行</span>
-            <span className="tabular-nums">v0.3.2</span>
+            <span className="tabular-nums">v0.4.0</span>
           </div>
         </div>
       </aside>
