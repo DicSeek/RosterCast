@@ -18,6 +18,7 @@ use crate::telemetry::now_unix_ms;
 pub const DEFAULT_EMBEDDING_DIM: usize = 384;
 const MAX_PREVIEW_CHARS: usize = 160;
 const MAX_MEMORY_ENTRIES: usize = 512;
+const MAX_ROLE_PROTOTYPE_CACHE_ENTRIES: usize = 256;
 const KNN_TOP_K: usize = 3;
 
 static MEMORY_ID_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -524,10 +525,48 @@ struct PersistedMemoryFile {
     entries: Vec<SemanticMemoryEntry>,
 }
 
+#[derive(Debug, Clone)]
+struct CachedRolePrototype {
+    centroid: Vec<f32>,
+    part_vectors: Vec<Vec<f32>>,
+    negative_vectors: Vec<Vec<f32>>,
+}
+
+#[derive(Debug, Clone)]
+struct RolePrototypeCacheEntry {
+    parts: Vec<String>,
+    negatives: Vec<String>,
+    proto: Arc<CachedRolePrototype>,
+}
+
+impl RolePrototypeCacheEntry {
+    fn matches(&self, parts: &[&str], negatives: &[&str]) -> bool {
+        self.parts.len() == parts.len()
+            && self.negatives.len() == negatives.len()
+            && self
+                .parts
+                .iter()
+                .map(String::as_str)
+                .eq(parts.iter().copied())
+            && self
+                .negatives
+                .iter()
+                .map(String::as_str)
+                .eq(negatives.iter().copied())
+    }
+}
+
+#[derive(Default)]
+struct RolePrototypeCache {
+    embedder_generation: u64,
+    entries: HashMap<(String, String), RolePrototypeCacheEntry>,
+}
+
 pub struct SemanticRouter {
-    embedder: RwLock<Arc<dyn SemanticEmbedder>>,
+    embedder: RwLock<(Arc<dyn SemanticEmbedder>, u64)>,
     entries: Mutex<Vec<SemanticMemoryEntry>>,
     persist_path: Mutex<Option<PathBuf>>,
+    role_proto_cache: Mutex<RolePrototypeCache>,
 }
 
 impl Default for SemanticRouter {
@@ -543,17 +582,23 @@ impl SemanticRouter {
 
     pub fn with_embedder(embedder: Arc<dyn SemanticEmbedder>) -> Self {
         Self {
-            embedder: RwLock::new(embedder),
+            embedder: RwLock::new((embedder, 0)),
             entries: Mutex::new(Vec::new()),
             persist_path: Mutex::new(None),
+            role_proto_cache: Mutex::new(RolePrototypeCache::default()),
         }
     }
 
-    fn active_embedder(&self) -> Arc<dyn SemanticEmbedder> {
-        self.embedder
+    fn active_embedder_with_gen(&self) -> (Arc<dyn SemanticEmbedder>, u64) {
+        let guard = self
+            .embedder
             .read()
-            .expect("semantic embedder lock poisoned")
-            .clone()
+            .expect("semantic embedder lock poisoned");
+        (Arc::clone(&guard.0), guard.1)
+    }
+
+    fn active_embedder(&self) -> Arc<dyn SemanticEmbedder> {
+        self.active_embedder_with_gen().0
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -585,12 +630,28 @@ impl SemanticRouter {
         }
     }
 
-    /// Hot-swaps the active embedder and re-embeds all persisted memory previews.
+    /// Hot-swaps the active embedder, invalidates cached L2b role prototypes,
+    /// and re-embeds all persisted memory previews.
     pub fn set_embedder(&self, new_embedder: Arc<dyn SemanticEmbedder>) -> Result<usize, String> {
-        *self
-            .embedder
-            .write()
-            .expect("semantic embedder lock poisoned") = new_embedder.clone();
+        let new_gen = {
+            let mut guard = self
+                .embedder
+                .write()
+                .expect("semantic embedder lock poisoned");
+            let next_gen = guard.1.saturating_add(1);
+            *guard = (new_embedder.clone(), next_gen);
+            next_gen
+        };
+        {
+            let mut cache = self
+                .role_proto_cache
+                .lock()
+                .expect("role prototype cache mutex poisoned");
+            if new_gen >= cache.embedder_generation {
+                cache.embedder_generation = new_gen;
+                cache.entries.clear();
+            }
+        }
         let reembedded = {
             let mut entries = self.entries.lock().expect("semantic memory mutex poisoned");
             for entry in entries.iter_mut() {
@@ -822,7 +883,90 @@ impl SemanticRouter {
         })
     }
 
+    fn get_or_build_role_prototype(
+        &self,
+        emb: &dyn SemanticEmbedder,
+        embedder_gen: u64,
+        group_id: &str,
+        role_id: &str,
+        proto_parts: &[&str],
+        neg_parts: &[&str],
+    ) -> Arc<CachedRolePrototype> {
+        // Fast path: check generation-scoped, content-validated cache under short mutex hold.
+        {
+            let mut cache = self
+                .role_proto_cache
+                .lock()
+                .expect("role prototype cache mutex poisoned");
+            if embedder_gen > cache.embedder_generation {
+                cache.embedder_generation = embedder_gen;
+                cache.entries.clear();
+            } else if embedder_gen == cache.embedder_generation {
+                if let Some(entry) = cache
+                    .entries
+                    .get(&(group_id.to_string(), role_id.to_string()))
+                {
+                    if entry.matches(proto_parts, neg_parts) {
+                        return Arc::clone(&entry.proto);
+                    }
+                }
+            }
+        }
+
+        // Cache miss: compute embeddings outside the cache lock so ONNX inference
+        // does not stall concurrent cache lookups.
+        let mut centroid = vec![0.0f32; emb.dim()];
+        let mut part_vectors = Vec::with_capacity(proto_parts.len());
+        for part in proto_parts {
+            let v = emb.embed(part);
+            for (c, x) in centroid.iter_mut().zip(v.iter()) {
+                *c += *x;
+            }
+            part_vectors.push(v);
+        }
+        l2_normalize(&mut centroid);
+
+        let negative_vectors: Vec<Vec<f32>> = neg_parts.iter().map(|neg| emb.embed(neg)).collect();
+        let proto = Arc::new(CachedRolePrototype {
+            centroid,
+            part_vectors,
+            negative_vectors,
+        });
+
+        // Commit back only if this embedder generation is still current.
+        {
+            let mut cache = self
+                .role_proto_cache
+                .lock()
+                .expect("role prototype cache mutex poisoned");
+            if embedder_gen > cache.embedder_generation {
+                cache.embedder_generation = embedder_gen;
+                cache.entries.clear();
+            }
+            if embedder_gen == cache.embedder_generation {
+                let key = (group_id.to_string(), role_id.to_string());
+                if !cache.entries.contains_key(&key)
+                    && cache.entries.len() >= MAX_ROLE_PROTOTYPE_CACHE_ENTRIES
+                {
+                    cache.entries.clear();
+                }
+                cache.entries.insert(
+                    key,
+                    RolePrototypeCacheEntry {
+                        parts: proto_parts.iter().map(|s| (*s).to_string()).collect(),
+                        negatives: neg_parts.iter().map(|s| (*s).to_string()).collect(),
+                        proto: Arc::clone(&proto),
+                    },
+                );
+            }
+        }
+
+        proto
+    }
+
     /// L2b: Cosine similarity against role descriptions + positive/negative examples.
+    /// Role prototype vectors and centroids are cached per `(group_id, role_id)` and
+    /// automatically invalidated on role text edits or embedder hot-swaps.
     pub fn match_role_prototypes(
         &self,
         group: &RouteGroup,
@@ -834,7 +978,7 @@ impl SemanticRouter {
         if text.trim().is_empty() || eligible.is_empty() || group.roles.is_empty() {
             return None;
         }
-        let emb = self.active_embedder();
+        let (emb, embedder_gen) = self.active_embedder_with_gen();
         let query = emb.embed(text);
         let mut best_by_member: HashMap<(&str, &str), (f32, String, RouteMember)> = HashMap::new();
 
@@ -862,25 +1006,35 @@ impl SemanticRouter {
             if proto_parts.is_empty() {
                 continue;
             }
-            let mut centroid = vec![0.0f32; emb.dim()];
-            let mut max_part_sim = 0.0f32;
-            for part in &proto_parts {
-                let v = emb.embed(part);
-                max_part_sim = max_part_sim.max(cosine_similarity(&query, &v));
-                for (c, x) in centroid.iter_mut().zip(v.iter()) {
-                    *c += *x;
-                }
-            }
-            l2_normalize(&mut centroid);
+            let neg_parts: Vec<&str> = role
+                .negative_examples
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+
+            let proto = self.get_or_build_role_prototype(
+                emb.as_ref(),
+                embedder_gen,
+                &group.id,
+                &role.id,
+                &proto_parts,
+                &neg_parts,
+            );
+            let max_part_sim = proto
+                .part_vectors
+                .iter()
+                .map(|v| cosine_similarity(&query, v))
+                .fold(0.0f32, f32::max);
             // Multi-prototype matching: take the stronger of the role centroid and its
             // closest individual description/example prototype so diverse roles aren't diluted.
-            let mut sim = cosine_similarity(&query, &centroid).max(max_part_sim);
+            let mut sim = cosine_similarity(&query, &proto.centroid).max(max_part_sim);
 
-            if !role.negative_examples.is_empty() {
-                let max_neg = role
-                    .negative_examples
+            if !proto.negative_vectors.is_empty() {
+                let max_neg = proto
+                    .negative_vectors
                     .iter()
-                    .map(|neg| cosine_similarity(&query, &emb.embed(neg)))
+                    .map(|v| cosine_similarity(&query, v))
                     .fold(0.0f32, f32::max);
                 if max_neg > sim {
                     sim -= (max_neg - sim) * 0.5;
@@ -1086,5 +1240,120 @@ mod tests {
                 role_id: "quant".into()
             }
         );
+    }
+
+    #[test]
+    fn role_prototype_cache_reuses_vectors_and_invalidates_on_edit_or_embedder_swap() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct CountingEmbedder {
+            inner: MultilingualHashEmbedder,
+            calls: Arc<AtomicUsize>,
+        }
+        impl SemanticEmbedder for CountingEmbedder {
+            fn dim(&self) -> usize {
+                self.inner.dim()
+            }
+            fn backend_name(&self) -> &'static str {
+                "counting_hash"
+            }
+            fn embed(&self, text: &str) -> Vec<f32> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                self.inner.embed(text)
+            }
+        }
+
+        let calls1 = Arc::new(AtomicUsize::new(0));
+        let router = SemanticRouter::with_embedder(Arc::new(CountingEmbedder {
+            inner: MultilingualHashEmbedder::default(),
+            calls: Arc::clone(&calls1),
+        }));
+
+        let mut group = RouteGroup {
+            id: "work".into(),
+            name: "Work".into(),
+            description: String::new(),
+            enabled: true,
+            members: vec![member("gpt"), member("gemini")],
+            hard_rules: vec![],
+            roles: vec![
+                RouteRoleConfig {
+                    id: "quant".into(),
+                    name: "量化回测".into(),
+                    description: Some("期权定价与波动率曲面".into()),
+                    target: member("gpt"),
+                    fallback_members: vec![],
+                    evidence: RoleLocalEvidence::default(),
+                    positive_examples: vec!["计算看涨期权 Delta 和 Gamma".into()],
+                    negative_examples: vec!["小红书广告文案".into()],
+                },
+                RouteRoleConfig {
+                    id: "marketing".into(),
+                    name: "品牌营销".into(),
+                    description: Some("小红书种草文案".into()),
+                    target: member("gemini"),
+                    fallback_members: vec![],
+                    evidence: RoleLocalEvidence::default(),
+                    positive_examples: vec!["写降噪耳机种草文案".into()],
+                    negative_examples: vec![],
+                },
+            ],
+            default_member: member("gemini"),
+            default_fallbacks: vec![],
+            allow_member_fallback: false,
+            on_no_match: RouteNoMatch::Default,
+            classifier: None,
+        };
+        let eligible = vec![member("gpt"), member("gemini")];
+
+        // First call embeds: 1 query + 4 quant strings (name/desc/pos/neg) + 3 marketing strings = 8 calls.
+        let hit1 = router
+            .match_role_prototypes(
+                &group,
+                "计算看涨期权波动率曲面 Delta",
+                &eligible,
+                0.25,
+                0.05,
+            )
+            .expect("first match");
+        assert_eq!(hit1.target, member("gpt"));
+        assert_eq!(calls1.load(Ordering::SeqCst), 8);
+
+        // Second call with a different query must hit cache for ALL roles -> ONLY 1 query embed!
+        let hit2 = router
+            .match_role_prototypes(&group, "看涨期权 Gamma 波动率", &eligible, 0.25, 0.05)
+            .expect("second match");
+        assert_eq!(hit2.target, member("gpt"));
+        assert_eq!(calls1.load(Ordering::SeqCst), 9);
+
+        // Edit ONLY the marketing role -> only marketing (3 strings) + query (1) should be embedded!
+        group.roles[1]
+            .positive_examples
+            .push("新品发布会推文润色".into());
+        let _ = router.match_role_prototypes(&group, "期权定价 Delta", &eligible, 0.25, 0.05);
+        assert_eq!(calls1.load(Ordering::SeqCst), 9 + 1 + 4);
+
+        // Hot-swap embedder -> prototype cache must invalidate and re-embed with new embedder!
+        let calls2 = Arc::new(AtomicUsize::new(0));
+        router
+            .set_embedder(Arc::new(CountingEmbedder {
+                inner: MultilingualHashEmbedder::default(),
+                calls: Arc::clone(&calls2),
+            }))
+            .unwrap();
+        let hit3 = router
+            .match_role_prototypes(
+                &group,
+                "计算看涨期权波动率曲面 Delta",
+                &eligible,
+                0.25,
+                0.05,
+            )
+            .expect("post-swap match");
+        assert_eq!(hit3.target, member("gpt"));
+        assert_eq!(calls2.load(Ordering::SeqCst), 1 + 4 + 4);
+        // Subsequent call on the new embedder hits cache again (only +1 query embed).
+        let _ = router.match_role_prototypes(&group, "期权 Delta", &eligible, 0.25, 0.05);
+        assert_eq!(calls2.load(Ordering::SeqCst), 1 + 4 + 4 + 1);
     }
 }

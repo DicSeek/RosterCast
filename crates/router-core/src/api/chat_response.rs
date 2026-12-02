@@ -5,6 +5,9 @@
 
 use serde_json::{json, Value};
 
+use crate::api::common::{parse_responses_usage_object, AnthropicUsageAccumulator};
+use crate::telemetry::UsageStats;
+
 /// An assistant message in chat shape, built incrementally.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ChatMessage {
@@ -70,6 +73,40 @@ pub fn message_json(msg: &ChatMessage) -> Value {
 
 /// Complete non-streaming completion envelope.
 pub fn completion_json(id: &str, model: &str, msg: &ChatMessage, usage: (u64, u64)) -> Value {
+    completion_json_with_usage(
+        id,
+        model,
+        msg,
+        UsageStats {
+            input_tokens: Some(usage.0),
+            output_tokens: Some(usage.1),
+            ..Default::default()
+        },
+    )
+}
+
+/// Complete non-streaming completion envelope with optional prompt cache details.
+pub fn completion_json_with_usage(
+    id: &str,
+    model: &str,
+    msg: &ChatMessage,
+    usage: UsageStats,
+) -> Value {
+    let prompt_tokens = usage.input_tokens.unwrap_or(0);
+    let completion_tokens = usage.output_tokens.unwrap_or(0);
+    let mut usage_obj = serde_json::Map::new();
+    usage_obj.insert("prompt_tokens".into(), Value::from(prompt_tokens));
+    usage_obj.insert("completion_tokens".into(), Value::from(completion_tokens));
+    usage_obj.insert(
+        "total_tokens".into(),
+        Value::from(prompt_tokens.saturating_add(completion_tokens)),
+    );
+    if let Some(cached) = usage.cache_read_input_tokens.filter(|&v| v > 0) {
+        usage_obj.insert(
+            "prompt_tokens_details".into(),
+            json!({ "cached_tokens": cached }),
+        );
+    }
     json!({
         "id": id,
         "object": "chat.completion",
@@ -80,11 +117,7 @@ pub fn completion_json(id: &str, model: &str, msg: &ChatMessage, usage: (u64, u6
             "message": message_json(msg),
             "finish_reason": if msg.tool_calls.is_empty() { "stop" } else { "tool_calls" },
         }],
-        "usage": {
-            "prompt_tokens": usage.0,
-            "completion_tokens": usage.1,
-            "total_tokens": usage.0 + usage.1,
-        },
+        "usage": Value::Object(usage_obj),
     })
 }
 
@@ -117,6 +150,18 @@ fn created_now() -> u64 {
 /// Folds a non-streaming Responses `output` array into a chat message.
 /// `usage` is filled from the response's `usage` object.
 pub fn from_responses_json(root: &Value, msg: &mut ChatMessage, usage: &mut (u64, u64)) {
+    let mut stats = UsageStats::default();
+    from_responses_json_with_usage(root, msg, &mut stats);
+    if let Some(i) = stats.input_tokens {
+        usage.0 = i;
+    }
+    if let Some(o) = stats.output_tokens {
+        usage.1 = o;
+    }
+}
+
+/// Folds a non-streaming Responses `output` array and full cache-aware usage stats.
+pub fn from_responses_json_with_usage(root: &Value, msg: &mut ChatMessage, usage: &mut UsageStats) {
     for item in root
         .get("output")
         .and_then(Value::as_array)
@@ -148,19 +193,26 @@ pub fn from_responses_json(root: &Value, msg: &mut ChatMessage, usage: &mut (u64
     read_responses_usage(root, usage);
 }
 
-fn read_responses_usage(root: &Value, usage: &mut (u64, u64)) {
+fn read_responses_usage(root: &Value, usage: &mut UsageStats) {
     if let Some(u) = root.get("usage") {
-        if let Some(i) = u.get("input_tokens").and_then(Value::as_u64) {
-            usage.0 = i;
-        }
-        if let Some(o) = u.get("output_tokens").and_then(Value::as_u64) {
-            usage.1 = o;
-        }
+        parse_responses_usage_object(u, usage);
     }
 }
 
 /// Folds a non-streaming Anthropic Messages response into a chat message.
 pub fn from_messages_json(root: &Value, msg: &mut ChatMessage, usage: &mut (u64, u64)) {
+    let mut stats = UsageStats::default();
+    from_messages_json_with_usage(root, msg, &mut stats);
+    if let Some(i) = stats.input_tokens {
+        usage.0 = i;
+    }
+    if let Some(o) = stats.output_tokens {
+        usage.1 = o;
+    }
+}
+
+/// Folds a non-streaming Anthropic Messages response and full cache-aware usage stats.
+pub fn from_messages_json_with_usage(root: &Value, msg: &mut ChatMessage, usage: &mut UsageStats) {
     for block in root
         .get("content")
         .and_then(Value::as_array)
@@ -186,12 +238,9 @@ pub fn from_messages_json(root: &Value, msg: &mut ChatMessage, usage: &mut (u64,
         }
     }
     if let Some(u) = root.get("usage") {
-        if let Some(i) = u.get("input_tokens").and_then(Value::as_u64) {
-            usage.0 = i;
-        }
-        if let Some(o) = u.get("output_tokens").and_then(Value::as_u64) {
-            usage.1 = o;
-        }
+        let mut acc = AnthropicUsageAccumulator::default();
+        acc.observe(u, true);
+        *usage = acc.finish();
     }
 }
 
@@ -223,7 +272,8 @@ pub struct ChatStreamTranslator {
     args_started: std::collections::HashSet<String>,
     /// Real tool call ids emitted in this stream (`call_id` / `tool_use` id).
     tool_call_ids: Vec<String>,
-    usage: (u64, u64),
+    responses_usage: UsageStats,
+    messages_usage: AnthropicUsageAccumulator,
 }
 
 impl ChatStreamTranslator {
@@ -239,7 +289,8 @@ impl ChatStreamTranslator {
             tool_index_by_id: std::collections::HashMap::new(),
             args_started: std::collections::HashSet::new(),
             tool_call_ids: Vec::new(),
-            usage: (0, 0),
+            responses_usage: UsageStats::default(),
+            messages_usage: AnthropicUsageAccumulator::default(),
         }
     }
 
@@ -256,8 +307,16 @@ impl ChatStreamTranslator {
         }
     }
 
+    pub fn usage_stats(&self) -> UsageStats {
+        match self.wire {
+            StreamWire::Responses => self.responses_usage,
+            StreamWire::Messages => self.messages_usage.finish(),
+        }
+    }
+
     pub fn usage(&self) -> (u64, u64) {
-        self.usage
+        let u = self.usage_stats();
+        (u.input_tokens.unwrap_or(0), u.output_tokens.unwrap_or(0))
     }
 
     /// Tool call ids emitted in this stream, in order of first appearance.
@@ -420,7 +479,7 @@ impl ChatStreamTranslator {
             }
             "response.completed" | "response.incomplete" => {
                 if let Some(resp) = ev.get("response") {
-                    read_responses_usage(resp, &mut self.usage);
+                    read_responses_usage(resp, &mut self.responses_usage);
                 }
                 let reason = crate::api::stream_end::responses_finish_reason(ev);
                 if reason.is_none() {
@@ -517,9 +576,7 @@ impl ChatStreamTranslator {
             }
             "message_start" => {
                 if let Some(u) = ev.get("message").and_then(|m| m.get("usage")) {
-                    if let Some(i) = u.get("input_tokens").and_then(Value::as_u64) {
-                        self.usage.0 = i;
-                    }
+                    self.messages_usage.observe(u, false);
                 }
             }
             "message_delta" => {
@@ -527,9 +584,7 @@ impl ChatStreamTranslator {
                     self.message_stop_reason = Some(reason.to_string());
                 }
                 if let Some(u) = ev.get("usage") {
-                    if let Some(o) = u.get("output_tokens").and_then(Value::as_u64) {
-                        self.usage.1 = o;
-                    }
+                    self.messages_usage.observe(u, true);
                 }
             }
             "message_stop" => {

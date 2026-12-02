@@ -159,6 +159,11 @@ pub struct Config {
 pub struct ServerConfig {
     #[serde(default = "default_listen")]
     pub listen: String,
+    /// Explicit opt-in to bind a non-loopback address (e.g. `0.0.0.0:8787` inside Docker
+    /// or a trusted private network). Defaults to `false` (loopback-only).
+    /// When enabled with a non-loopback address, `resolve_secrets` enforces a strong token.
+    #[serde(default)]
+    pub allow_non_loopback: bool,
     #[serde(default = "default_token_env")]
     pub token_env: String,
     #[serde(default)]
@@ -195,6 +200,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             listen: default_listen(),
+            allow_non_loopback: false,
             token_env: default_token_env(),
             token_source: SecretSource::default(),
             responses: false,
@@ -293,6 +299,14 @@ impl ServerConfig {
     pub fn chat_enabled(&self) -> bool {
         self.chat.unwrap_or(self.responses || self.messages)
     }
+
+    /// Returns `true` when `listen` parses as a non-loopback socket address (e.g. `0.0.0.0:8787`).
+    pub fn is_non_loopback_listen(&self) -> bool {
+        self.listen
+            .parse::<SocketAddr>()
+            .map(|addr| !addr.ip().is_loopback())
+            .unwrap_or(false)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -349,6 +363,14 @@ pub struct ModelConfig {
     pub input_price_per_million_usd: Option<f64>,
     #[serde(default)]
     pub output_price_per_million_usd: Option<f64>,
+    /// Optional explicit prompt-cache read price (USD per 1M tokens).
+    /// When omitted, defaults to 0.10× input price for Messages and 0.25× for Responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_price_per_million_usd: Option<f64>,
+    /// Optional explicit prompt-cache creation/write price (USD per 1M tokens).
+    /// When omitted, defaults to 1.25× input price for Messages and 1.0× for Responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_price_per_million_usd: Option<f64>,
 }
 
 impl ModelConfig {
@@ -361,6 +383,18 @@ impl ModelConfig {
             (Some(i), Some(o)) => Some((i, o)),
             _ => None,
         }
+    }
+
+    /// Returns full pricing (including optional cache read/write overrides) when base
+    /// input and output prices are both configured.
+    pub fn pricing(&self) -> Option<crate::telemetry::ModelPricing> {
+        let (input_per_million_usd, output_per_million_usd) = self.complete_pricing()?;
+        Some(crate::telemetry::ModelPricing {
+            input_per_million_usd,
+            output_per_million_usd,
+            cache_read_per_million_usd: self.cache_read_price_per_million_usd,
+            cache_write_per_million_usd: self.cache_write_price_per_million_usd,
+        })
     }
 }
 
@@ -552,10 +586,16 @@ impl Config {
             ))
         })?;
         if !listen_addr.ip().is_loopback() {
-            return Err(ConfigError::new(format!(
-                "server.listen '{}' must be a loopback address (e.g. 127.0.0.1:8787)",
-                self.server.listen
-            )));
+            if !self.server.allow_non_loopback {
+                return Err(ConfigError::new(format!(
+                    "server.listen '{}' must be a loopback address (e.g. 127.0.0.1:8787); set server.allow_non_loopback = true (with a strong local token) to explicitly bind a non-loopback interface",
+                    self.server.listen
+                )));
+            }
+            warnings.push(format!(
+                "server.listen '{}' binds a non-loopback interface (allow_non_loopback = true); restrict network exposure via firewall/Docker port mapping and keep '{}' secret",
+                self.server.listen, self.server.token_env
+            ));
         }
         if self.server.token_env.trim().is_empty() {
             return Err(ConfigError::new("server.token_env must not be empty"));
@@ -599,6 +639,26 @@ impl Config {
         if self.routing.affinity_ttl_secs == 0 || self.routing.affinity_capacity == 0 {
             return Err(ConfigError::new(
                 "routing.affinity_ttl_secs and routing.affinity_capacity must be > 0",
+            ));
+        }
+        let bandit_cfg = &self.routing.bandit;
+        if !bandit_cfg.discount_factor.is_finite()
+            || bandit_cfg.discount_factor <= 0.5
+            || bandit_cfg.discount_factor > 1.0
+        {
+            return Err(ConfigError::new(
+                "routing.bandit.discount_factor must be finite and in (0.5, 1.0]",
+            ));
+        }
+        if !bandit_cfg.exploration_alpha.is_finite()
+            || bandit_cfg.exploration_alpha < 0.0
+            || !bandit_cfg.cost_weight.is_finite()
+            || bandit_cfg.cost_weight < 0.0
+            || !bandit_cfg.latency_weight.is_finite()
+            || bandit_cfg.latency_weight < 0.0
+        {
+            return Err(ConfigError::new(
+                "routing.bandit exploration_alpha, cost_weight, and latency_weight must be finite and >= 0",
             ));
         }
         for raw_key in self.routing.model_alias_map.keys() {
@@ -702,6 +762,22 @@ impl Config {
                     )));
                 }
             }
+            if let Some(p) = m.cache_read_price_per_million_usd {
+                if !p.is_finite() || p < 0.0 {
+                    return Err(ConfigError::new(format!(
+                        "model '{}' cache_read_price_per_million_usd must be finite and >= 0",
+                        m.id
+                    )));
+                }
+            }
+            if let Some(p) = m.cache_write_price_per_million_usd {
+                if !p.is_finite() || p < 0.0 {
+                    return Err(ConfigError::new(format!(
+                        "model '{}' cache_write_price_per_million_usd must be finite and >= 0",
+                        m.id
+                    )));
+                }
+            }
             if m.input_price_per_million_usd.is_some() ^ m.output_price_per_million_usd.is_some() {
                 warnings.push(format!(
                     "model '{}' has incomplete pricing; it will be excluded when max_request_cost_usd is set",
@@ -797,6 +873,9 @@ impl Config {
                     self.server.token_env, self.server.token_source
                 ))
             })?;
+        if self.server.is_non_loopback_listen() {
+            validate_strong_non_loopback_token(local_token.expose(), &self.server.token_env)?;
+        }
 
         let mut provider_keys = HashMap::new();
         for p in &self.providers {
@@ -972,6 +1051,49 @@ pub fn validate_base_url(p: &ProviderConfig) -> Result<(), ConfigError> {
     Ok(())
 }
 
+const MIN_NON_LOOPBACK_TOKEN_LEN: usize = 24;
+const WEAK_TOKEN_MARKERS: &[&str] = &[
+    "changeme",
+    "replace-me",
+    "replace_me",
+    "your-token",
+    "your_token",
+    "example-token",
+    "local-token",
+    "test-token",
+    "dev-token",
+    "demo-token",
+    "password",
+    "1234567890",
+];
+
+fn validate_strong_non_loopback_token(raw: &str, env_name: &str) -> Result<(), ConfigError> {
+    let trimmed = raw.trim();
+    if trimmed.len() < MIN_NON_LOOPBACK_TOKEN_LEN {
+        return Err(ConfigError::new(format!(
+            "secret '{env_name}' is too short for non-loopback binding (minimum {MIN_NON_LOOPBACK_TOKEN_LEN} characters; generate one with e.g. `openssl rand -hex 24`)"
+        )));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(ConfigError::new(format!(
+            "secret '{env_name}' must not contain whitespace when binding a non-loopback interface"
+        )));
+    }
+    let distinct: HashSet<char> = trimmed.chars().collect();
+    if distinct.len() < 6 {
+        return Err(ConfigError::new(format!(
+            "secret '{env_name}' has too little character variety for non-loopback binding (generate a random token with e.g. `openssl rand -hex 24`)"
+        )));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if WEAK_TOKEN_MARKERS.iter().any(|m| lower.contains(m)) {
+        return Err(ConfigError::new(format!(
+            "secret '{env_name}' appears to be a weak placeholder; generate a random token before binding a non-loopback interface"
+        )));
+    }
+    Ok(())
+}
+
 fn is_loopback_host(host: &str) -> bool {
     let unbracketed = host.trim_start_matches('[').trim_end_matches(']');
     if unbracketed.eq_ignore_ascii_case("localhost") {
@@ -1039,6 +1161,53 @@ images = true
         let raw = valid_toml().replace("127.0.0.1:8787", "0.0.0.0:8787");
         let cfg = Config::from_toml_str(&raw).unwrap();
         assert!(cfg.validate_structure().is_err());
+    }
+
+    #[test]
+    fn allows_non_loopback_only_with_opt_in_and_strong_token() {
+        let raw = valid_toml().replace(
+            "listen = \"127.0.0.1:8787\"",
+            "listen = \"0.0.0.0:8787\"\nallow_non_loopback = true",
+        );
+        let cfg = Config::from_toml_str(&raw).unwrap();
+        let warnings = cfg.validate_structure().expect("opt-in non-loopback valid");
+        assert!(
+            warnings.iter().any(|w| w.contains("non-loopback")),
+            "expected non-loopback security warning: {warnings:?}"
+        );
+
+        let make_map = |tok: &str| {
+            let mut map = MapSecretProvider::default();
+            map.insert("ROUTER_LOCAL_TOKEN", tok);
+            map.insert("MOCK_KEY", "key-1");
+            map.insert("MSG_KEY", "key-2");
+            map
+        };
+
+        // Weak tokens must be rejected
+        for weak in [
+            "too-short",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "changeme-please-replace-123456",
+            "my-local-token-with-spaces 12345",
+        ] {
+            let err = cfg
+                .resolve_secrets_with(&make_map(weak))
+                .expect_err("weak token must fail for non-loopback");
+            assert!(
+                !err.message.contains(weak),
+                "error must never echo secret value"
+            );
+        }
+
+        // High-entropy random token succeeds
+        let resolved = cfg
+            .resolve_secrets_with(&make_map("rc_9f8e7d6c5b4a3210fedcba9876543210"))
+            .expect("strong token accepted");
+        assert_eq!(
+            resolved.local_token.expose(),
+            "rc_9f8e7d6c5b4a3210fedcba9876543210"
+        );
     }
 
     #[test]

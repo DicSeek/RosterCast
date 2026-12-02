@@ -986,6 +986,8 @@ async fn f01_retry_policy_timeout_cancel_and_body_limits() {
             capabilities: cfg_no_cross.models[0].capabilities,
             input_price_per_million_usd: Some(0.1),
             output_price_per_million_usd: Some(0.4),
+            cache_read_price_per_million_usd: None,
+            cache_write_price_per_million_usd: None,
         },
     );
 
@@ -1040,6 +1042,8 @@ async fn f01_retry_policy_timeout_cancel_and_body_limits() {
             capabilities: cfg_same.models[0].capabilities,
             input_price_per_million_usd: Some(0.1),
             output_price_per_million_usd: Some(0.4),
+            cache_read_price_per_million_usd: None,
+            cache_write_price_per_million_usd: None,
         },
     );
     let gw3 = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1945,6 +1949,39 @@ async fn assert_stream_outcomes(path: &str, native: bool, messages_wire: bool) {
         .await
         .unwrap();
         assert_eq!(row.status, status, "{path}/{scenario}");
+        if matches!(scenario, "normal" | "incomplete") {
+            // Mock stream emits `"partial text"` (12 bytes -> 4 estimated output tokens)
+            // without an upstream `usage` object: local fallback must populate tokens,
+            // actual_cost_usd, baseline_flagship_cost_usd, and CostStatus::EstimatedOnly.
+            assert!(
+                row.usage.input_tokens.is_some_and(|n| n > 0),
+                "{path}/{scenario}: expected estimated input_tokens, got {:?}",
+                row.usage
+            );
+            assert_eq!(
+                row.usage.output_tokens,
+                Some(4),
+                "{path}/{scenario}: expected 12 bytes -> 4 estimated output tokens"
+            );
+            assert_eq!(
+                row.cost_status,
+                router_core::telemetry::CostStatus::EstimatedOnly,
+                "{path}/{scenario}"
+            );
+            assert!(row.actual_cost_usd.is_some(), "{path}/{scenario}");
+            assert!(
+                row.baseline_flagship_cost_usd.is_some(),
+                "{path}/{scenario}"
+            );
+        } else {
+            // Abnormal endings without upstream usage must NOT fabricate EstimatedOnly billing.
+            assert_eq!(
+                row.cost_status,
+                router_core::telemetry::CostStatus::UnknownUsage,
+                "{path}/{scenario}"
+            );
+            assert!(row.actual_cost_usd.is_none(), "{path}/{scenario}");
+        }
         if scenario == "eof" {
             assert_eq!(row.error_code.as_deref(), Some("upstream_missing_terminal"));
         }
@@ -2035,4 +2072,205 @@ async fn reload_bind_failure_rolls_back_to_the_previous_config() {
 
     drop(squatter);
     let _ = controller.stop().await;
+}
+
+#[tokio::test]
+async fn prompt_cache_tokens_are_parsed_and_billed_accurately_across_protocols() {
+    use axum::response::IntoResponse;
+    use axum::routing::post;
+    use axum::Router;
+
+    let up_app = Router::new()
+        .route(
+            "/v1/messages",
+            post(|Json(body): Json<Value>| async move {
+                let is_stream = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
+                if is_stream {
+                    let sse = concat!(
+                        "event: message_start\n",
+                        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"m\",\"usage\":{\"input_tokens\":100,\"cache_read_input_tokens\":100000,\"cache_creation_input_tokens\":2000,\"output_tokens\":1}}}\n\n",
+                        "event: content_block_start\n",
+                        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+                        "event: content_block_delta\n",
+                        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"cached ok\"}}\n\n",
+                        "event: content_block_stop\n",
+                        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                        "event: message_delta\n",
+                        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":500}}\n\n",
+                        "event: message_stop\n",
+                        "data: {\"type\":\"message_stop\"}\n\n"
+                    );
+                    (
+                        StatusCode::OK,
+                        [(
+                            axum::http::header::CONTENT_TYPE,
+                            "text/event-stream; charset=utf-8",
+                        )],
+                        sse,
+                    )
+                        .into_response()
+                } else {
+                    Json(json!({
+                        "id": "msg_c2",
+                        "type": "message",
+                        "role": "assistant",
+                        "model": "m",
+                        "content": [{"type": "text", "text": "ok"}],
+                        "stop_reason": "end_turn",
+                        "usage": {
+                            "input_tokens": 100,
+                            "cache_read_input_tokens": 100_000,
+                            "cache_creation_input_tokens": 2_000,
+                            "output_tokens": 500
+                        }
+                    }))
+                    .into_response()
+                }
+            }),
+        )
+        .route(
+            "/v1/responses",
+            post(|Json(body): Json<Value>| async move {
+                let is_stream = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
+                if is_stream {
+                    let sse = concat!(
+                        "event: response.output_text.delta\n",
+                        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"cached resp\"}\n\n",
+                        "event: response.completed\n",
+                        "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_c1\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"cached resp\"}]}],\"usage\":{\"input_tokens\":100000,\"input_tokens_details\":{\"cached_tokens\":80000},\"output_tokens\":1000}}}\n\n"
+                    );
+                    (
+                        StatusCode::OK,
+                        [(
+                            axum::http::header::CONTENT_TYPE,
+                            "text/event-stream; charset=utf-8",
+                        )],
+                        sse,
+                    )
+                        .into_response()
+                } else {
+                    Json(json!({
+                        "id": "resp_c2",
+                        "object": "response",
+                        "status": "completed",
+                        "output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}],
+                        "usage": {
+                            "input_tokens": 100_000,
+                            "input_tokens_details": { "cached_tokens": 80_000 },
+                            "output_tokens": 1_000
+                        }
+                    }))
+                    .into_response()
+                }
+            }),
+        );
+
+    let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let up_addr = up_listener.local_addr().unwrap();
+    let up_task = tokio::spawn(async move { axum::serve(up_listener, up_app).await.unwrap() });
+
+    let dead_port = get_unused_port().await;
+    let (mut cfg, _) = build_gateway_config(up_addr, dead_port, None, false);
+    cfg.server.listen = format!("127.0.0.1:{}", get_unused_port().await);
+    for m in &mut cfg.models {
+        if m.id == "mock-resp-flagship" {
+            m.input_price_per_million_usd = Some(1.25);
+            m.output_price_per_million_usd = Some(10.0);
+            m.cache_read_price_per_million_usd = Some(0.125);
+        } else if m.id == "mock-msg-flagship" {
+            m.input_price_per_million_usd = Some(3.0);
+            m.output_price_per_million_usd = Some(15.0);
+        }
+    }
+
+    let mut secret_map = MapSecretProvider::default();
+    secret_map.insert("ROUTER_LOCAL_TOKEN", "SENTINEL_LOCAL_TOKEN_ABC");
+    secret_map.insert("UP_KEY", "SENTINEL_UPSTREAM_KEY_XYZ");
+
+    let controller = GatewayController::new(cfg);
+    let status = controller.start(&secret_map).await.unwrap();
+    let addr = status.listen_addr.unwrap();
+    let client = Client::new();
+
+    // 1) Anthropic Messages streaming with cache read + cache creation
+    let r_msg = client
+        .post(format!("http://{addr}/v1/messages"))
+        .header("x-api-key", "SENTINEL_LOCAL_TOKEN_ABC")
+        .json(&json!({
+            "model": "strong",
+            "max_tokens": 128,
+            "stream": true,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_msg.status(), 200);
+    let _ = r_msg.text().await.unwrap();
+
+    // 2) OpenAI Responses streaming with input_tokens_details.cached_tokens
+    let r_resp = client
+        .post(format!("http://{addr}/v1/responses"))
+        .bearer_auth("SENTINEL_LOCAL_TOKEN_ABC")
+        .json(&json!({
+            "model": "strong",
+            "stream": true,
+            "input": "hi"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_resp.status(), 200);
+    let _ = r_resp.text().await.unwrap();
+
+    for _ in 0..40 {
+        if controller.telemetry().recent().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let rows = controller.telemetry().recent();
+    assert_eq!(rows.len(), 2);
+
+    let msg_row = rows
+        .iter()
+        .find(|r| r.protocol == router_core::config::Protocol::Messages)
+        .expect("messages telemetry");
+    assert_eq!(msg_row.usage.input_tokens, Some(102_100));
+    assert_eq!(msg_row.usage.cache_read_input_tokens, Some(100_000));
+    assert_eq!(msg_row.usage.cache_creation_input_tokens, Some(2_000));
+    assert_eq!(msg_row.usage.output_tokens, Some(500));
+    assert_eq!(
+        msg_row.cost_status,
+        router_core::telemetry::CostStatus::Reconciled
+    );
+    // 100*3 + 100_000*0.30 + 2_000*3.75 + 500*15 = $0.0453
+    assert!(
+        (msg_row.actual_cost_usd.unwrap() - 0.0453).abs() < 1e-9,
+        "msg actual_cost_usd={:?}",
+        msg_row.actual_cost_usd
+    );
+
+    let resp_row = rows
+        .iter()
+        .find(|r| r.protocol == router_core::config::Protocol::Responses)
+        .expect("responses telemetry");
+    assert_eq!(resp_row.usage.input_tokens, Some(100_000));
+    assert_eq!(resp_row.usage.cache_read_input_tokens, Some(80_000));
+    assert_eq!(resp_row.usage.cache_creation_input_tokens, None);
+    assert_eq!(resp_row.usage.output_tokens, Some(1_000));
+    // 20_000*1.25 + 80_000*0.125 + 1_000*10 = $0.045
+    assert!(
+        (resp_row.actual_cost_usd.unwrap() - 0.045).abs() < 1e-9,
+        "resp actual_cost_usd={:?}",
+        resp_row.actual_cost_usd
+    );
+
+    let summary = controller.telemetry().summary();
+    assert_eq!(summary.total_cache_read_tokens, 180_000);
+    assert_eq!(summary.total_cache_creation_tokens, 2_000);
+
+    let _ = controller.stop().await;
+    up_task.abort();
 }

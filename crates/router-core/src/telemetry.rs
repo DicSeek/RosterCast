@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,9 @@ use tokio::sync::broadcast;
 use tracing_subscriber::EnvFilter;
 
 use crate::config::{Config, ModelAlias, Protocol, Tier};
+
+pub mod ledger;
+pub use ledger::{DailyLedgerEntry, LedgerBucket, SavingsLedger, SavingsLedgerSnapshot};
 
 static REQUEST_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -48,17 +51,73 @@ impl CostStatus {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageStats {
+    /// Total input tokens processed (uncached + cache_read + cache_creation).
+    /// For Anthropic Messages, raw uncached `input_tokens` is combined with cache read/write
+    /// counts on ingress so OpenAI and Anthropic share a single consistent total-input definition.
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    /// Input tokens served from prompt cache (Anthropic `cache_read_input_tokens`,
+    /// OpenAI `input_tokens_details.cached_tokens` / `prompt_tokens_details.cached_tokens`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_input_tokens: Option<u64>,
+    /// Input tokens written into prompt cache (Anthropic `cache_creation_input_tokens`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_creation_input_tokens: Option<u64>,
 }
 
 impl UsageStats {
     pub fn is_complete(&self) -> bool {
         self.input_tokens.is_some() && self.output_tokens.is_some()
     }
+
+    /// Returns uncached input tokens (`total_input - cache_read - cache_creation`), clamped at 0.
+    pub fn uncached_input_tokens(&self) -> Option<u64> {
+        let total = self.input_tokens?;
+        let read = self.cache_read_input_tokens.unwrap_or(0).min(total);
+        let after_read = total.saturating_sub(read);
+        let write = self
+            .cache_creation_input_tokens
+            .unwrap_or(0)
+            .min(after_read);
+        Some(after_read.saturating_sub(write))
+    }
+
+    /// Fraction of total input tokens served from prompt cache in `[0.0, 1.0]`.
+    pub fn cache_hit_ratio(&self) -> Option<f64> {
+        let total = self.input_tokens.filter(|&v| v > 0)?;
+        let read = self.cache_read_input_tokens.filter(|&v| v > 0)?;
+        Some((read.min(total) as f64) / (total as f64))
+    }
 }
 
-/// Computes cost in USD using consistent per-1M token pricing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelPricing {
+    pub input_per_million_usd: f64,
+    pub output_per_million_usd: f64,
+    pub cache_read_per_million_usd: Option<f64>,
+    pub cache_write_per_million_usd: Option<f64>,
+}
+
+/// Default prompt-cache read multiplier applied when `cache_read_price_per_million_usd` is unset.
+/// Anthropic Messages bills cache reads at 0.10× base input; OpenAI Responses defaults to 0.25×
+/// (GPT-4.1 is 0.25×, GPT-5 is 0.10×, GPT-4o is 0.50× — override per model for exact billing).
+pub fn default_cache_read_multiplier(protocol: Protocol) -> f64 {
+    match protocol {
+        Protocol::Messages => 0.10,
+        Protocol::Responses => 0.25,
+    }
+}
+
+/// Default prompt-cache write multiplier applied when `cache_write_price_per_million_usd` is unset.
+/// Anthropic Messages bills 5m ephemeral cache writes at 1.25× base input; OpenAI does not surcharge writes.
+pub fn default_cache_write_multiplier(protocol: Protocol) -> f64 {
+    match protocol {
+        Protocol::Messages => 1.25,
+        Protocol::Responses => 1.0,
+    }
+}
+
+/// Computes cost in USD using consistent per-1M token pricing (uncached tokens only).
 pub fn compute_cost_usd(
     input_tokens: u64,
     output_tokens: u64,
@@ -69,7 +128,40 @@ pub fn compute_cost_usd(
         + (output_tokens as f64) * output_price_per_million)
         / 1_000_000.0;
     // Round to 8 decimal places consistently so estimates and reconciliations align.
-    (raw * 100_000_000.0).round() / 100_000_000.0
+    round_usd(raw)
+}
+
+/// Computes cache-aware request cost in USD from normalized `UsageStats` and model pricing.
+///
+/// Expects `usage.input_tokens` to represent total input tokens (uncached + cache_read + cache_creation).
+pub fn compute_usage_cost_usd(
+    usage: UsageStats,
+    protocol: Protocol,
+    pricing: ModelPricing,
+) -> Option<f64> {
+    let total_in = usage.input_tokens?;
+    let out = usage.output_tokens?;
+    let cache_read = usage.cache_read_input_tokens.unwrap_or(0).min(total_in);
+    let after_read = total_in.saturating_sub(cache_read);
+    let cache_write = usage
+        .cache_creation_input_tokens
+        .unwrap_or(0)
+        .min(after_read);
+    let uncached_in = after_read.saturating_sub(cache_write);
+
+    let cache_read_price = pricing
+        .cache_read_per_million_usd
+        .unwrap_or_else(|| pricing.input_per_million_usd * default_cache_read_multiplier(protocol));
+    let cache_write_price = pricing.cache_write_per_million_usd.unwrap_or_else(|| {
+        pricing.input_per_million_usd * default_cache_write_multiplier(protocol)
+    });
+
+    let raw = ((uncached_in as f64) * pricing.input_per_million_usd
+        + (cache_read as f64) * cache_read_price
+        + (cache_write as f64) * cache_write_price
+        + (out as f64) * pricing.output_per_million_usd)
+        / 1_000_000.0;
+    Some(round_usd(raw))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,6 +229,8 @@ impl RequestTelemetry {
                 error_code = %error_code,
                 input_tokens = self.usage.input_tokens,
                 output_tokens = self.usage.output_tokens,
+                cache_read_input_tokens = self.usage.cache_read_input_tokens,
+                cache_creation_input_tokens = self.usage.cache_creation_input_tokens,
                 estimated_cost_usd = self.estimated_cost_usd,
                 actual_cost_usd = self.actual_cost_usd,
                 cost_status = self.cost_status.as_str(),
@@ -166,6 +260,8 @@ impl RequestTelemetry {
                 error_code = %error_code,
                 input_tokens = self.usage.input_tokens,
                 output_tokens = self.usage.output_tokens,
+                cache_read_input_tokens = self.usage.cache_read_input_tokens,
+                cache_creation_input_tokens = self.usage.cache_creation_input_tokens,
                 estimated_cost_usd = self.estimated_cost_usd,
                 actual_cost_usd = self.actual_cost_usd,
                 cost_status = self.cost_status.as_str(),
@@ -186,8 +282,18 @@ pub struct MetricsSummary {
     pub flagship_requests: u64,
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
+    #[serde(default)]
+    pub total_cache_read_tokens: u64,
+    #[serde(default)]
+    pub total_cache_creation_tokens: u64,
+    #[serde(default)]
+    pub flash_tokens: u64,
+    #[serde(default)]
+    pub flagship_tokens: u64,
     pub unknown_usage_requests: u64,
     pub no_pricing_requests: u64,
+    #[serde(default)]
+    pub estimated_only_requests: u64,
     pub total_actual_cost_usd: f64,
     pub total_estimated_cost_usd: f64,
     pub comparable_requests: u64,
@@ -196,13 +302,30 @@ pub struct MetricsSummary {
     pub estimated_savings_usd: f64,
     pub estimated_savings_pct: Option<f64>,
     pub cost_has_unknowns: bool,
+    #[serde(default)]
+    pub flash_avg_ttft_ms: Option<u64>,
+    #[serde(default)]
+    pub flagship_avg_ttft_ms: Option<u64>,
+    #[serde(default)]
+    pub flash_ttft_samples: u64,
+    #[serde(default)]
+    pub flagship_ttft_samples: u64,
+    #[serde(default)]
+    pub ttft_saved_per_flash_ms: Option<i64>,
+    #[serde(default)]
+    pub ttft_speedup_ratio: Option<f64>,
+    #[serde(default)]
+    pub estimated_total_ttft_saved_ms: Option<u64>,
+    #[serde(default)]
+    pub flash_avg_duration_ms: Option<u64>,
+    #[serde(default)]
+    pub flagship_avg_duration_ms: Option<u64>,
 }
 
 struct HubInner {
     capacity: usize,
     recent: VecDeque<RequestTelemetry>,
-    metrics: MetricsSummary,
-    partial_baseline_unknowns: u64,
+    session: LedgerBucket,
 }
 
 /// Bounded, sanitized in-memory telemetry store + real-time broadcast hub.
@@ -210,10 +333,11 @@ struct HubInner {
 pub struct TelemetryHub {
     inner: Mutex<HubInner>,
     tx: broadcast::Sender<RequestTelemetry>,
-    health: std::sync::Arc<crate::routing::health::ProviderHealthTracker>,
-    semantic: std::sync::Arc<crate::routing::semantic::SemanticRouter>,
-    bandit: std::sync::Arc<crate::routing::bandit::BanditRouter>,
+    health: Arc<crate::routing::health::ProviderHealthTracker>,
+    semantic: Arc<crate::routing::semantic::SemanticRouter>,
+    bandit: Arc<crate::routing::bandit::BanditRouter>,
     bandit_cfg: std::sync::RwLock<crate::routing::bandit::BanditRoutingConfig>,
+    ledger: Arc<SavingsLedger>,
 }
 
 impl Default for TelemetryHub {
@@ -229,29 +353,33 @@ impl TelemetryHub {
             inner: Mutex::new(HubInner {
                 capacity: capacity.max(1),
                 recent: VecDeque::with_capacity(capacity.max(1)),
-                metrics: MetricsSummary::default(),
-                partial_baseline_unknowns: 0,
+                session: LedgerBucket::default(),
             }),
             tx,
-            health: std::sync::Arc::new(crate::routing::health::ProviderHealthTracker::new()),
-            semantic: std::sync::Arc::new(crate::routing::semantic::SemanticRouter::new()),
-            bandit: std::sync::Arc::new(crate::routing::bandit::BanditRouter::new()),
+            health: Arc::new(crate::routing::health::ProviderHealthTracker::new()),
+            semantic: Arc::new(crate::routing::semantic::SemanticRouter::new()),
+            bandit: Arc::new(crate::routing::bandit::BanditRouter::new()),
             bandit_cfg: std::sync::RwLock::new(
                 crate::routing::bandit::BanditRoutingConfig::default(),
             ),
+            ledger: Arc::new(SavingsLedger::new()),
         }
     }
 
-    pub fn health(&self) -> &std::sync::Arc<crate::routing::health::ProviderHealthTracker> {
+    pub fn health(&self) -> &Arc<crate::routing::health::ProviderHealthTracker> {
         &self.health
     }
 
-    pub fn semantic(&self) -> &std::sync::Arc<crate::routing::semantic::SemanticRouter> {
+    pub fn semantic(&self) -> &Arc<crate::routing::semantic::SemanticRouter> {
         &self.semantic
     }
 
-    pub fn bandit(&self) -> &std::sync::Arc<crate::routing::bandit::BanditRouter> {
+    pub fn bandit(&self) -> &Arc<crate::routing::bandit::BanditRouter> {
         &self.bandit
+    }
+
+    pub fn ledger(&self) -> &Arc<SavingsLedger> {
+        &self.ledger
     }
 
     pub fn set_bandit_config(&self, cfg: crate::routing::bandit::BanditRoutingConfig) {
@@ -279,76 +407,14 @@ impl TelemetryHub {
                 .clone();
             self.bandit.record_telemetry(&item, &cfg);
         }
+        self.ledger.record(&item);
         {
             let mut inner = self.inner.lock().expect("telemetry mutex poisoned");
             if inner.recent.len() >= inner.capacity {
                 inner.recent.pop_front();
             }
             inner.recent.push_back(item.clone());
-
-            let HubInner {
-                metrics: m,
-                partial_baseline_unknowns,
-                ..
-            } = &mut *inner;
-            m.total_requests += 1;
-            match item.status.as_str() {
-                "completed" => m.completed_requests += 1,
-                "rejected" => m.rejected_requests += 1,
-                "cancelled" => m.cancelled_requests += 1,
-                _ => m.failed_requests += 1,
-            }
-            match item.target_tier {
-                Some(Tier::Flash) => m.flash_requests += 1,
-                Some(Tier::Flagship) => m.flagship_requests += 1,
-                None => {}
-            }
-            if let Some(i) = item.usage.input_tokens {
-                m.total_input_tokens += i;
-            }
-            if let Some(o) = item.usage.output_tokens {
-                m.total_output_tokens += o;
-            }
-            match item.cost_status {
-                CostStatus::UnknownUsage => {
-                    if item.status == "completed" {
-                        m.unknown_usage_requests += 1;
-                    }
-                }
-                CostStatus::NoPricing => {
-                    if item.status == "completed" {
-                        m.no_pricing_requests += 1;
-                    }
-                }
-                CostStatus::EstimatedOnly | CostStatus::Reconciled => {}
-            }
-
-            if let Some(est) = item.estimated_cost_usd {
-                m.total_estimated_cost_usd = round_usd(m.total_estimated_cost_usd + est);
-            }
-            if let Some(act) = item.actual_cost_usd {
-                m.total_actual_cost_usd = round_usd(m.total_actual_cost_usd + act);
-                if let Some(base) = item.baseline_flagship_cost_usd {
-                    m.comparable_requests += 1;
-                    m.comparable_actual_cost_usd = round_usd(m.comparable_actual_cost_usd + act);
-                    m.baseline_flagship_cost_usd = round_usd(m.baseline_flagship_cost_usd + base);
-                } else if item.status == "completed" {
-                    *partial_baseline_unknowns += 1;
-                }
-            } else if item.status == "completed" {
-                *partial_baseline_unknowns += 1;
-            }
-
-            let savings = m.baseline_flagship_cost_usd - m.comparable_actual_cost_usd;
-            m.estimated_savings_usd = round_usd(savings);
-            m.estimated_savings_pct = if m.baseline_flagship_cost_usd > 0.0 {
-                Some(((savings / m.baseline_flagship_cost_usd) * 10_000.0).round() / 100.0)
-            } else {
-                None
-            };
-            m.cost_has_unknowns = m.unknown_usage_requests > 0
-                || m.no_pricing_requests > 0
-                || *partial_baseline_unknowns > 0;
+            inner.session.record(&item);
         }
         let _ = self.tx.send(item);
     }
@@ -368,7 +434,7 @@ impl TelemetryHub {
 
     pub fn summary(&self) -> MetricsSummary {
         let inner = self.inner.lock().expect("telemetry mutex poisoned");
-        inner.metrics.clone()
+        inner.session.to_metrics_summary()
     }
 
     pub fn clear_recent(&self) {
@@ -379,8 +445,7 @@ impl TelemetryHub {
     pub fn reset_all(&self) {
         let mut inner = self.inner.lock().expect("telemetry mutex poisoned");
         inner.recent.clear();
-        inner.metrics = MetricsSummary::default();
-        inner.partial_baseline_unknowns = 0;
+        inner.session = LedgerBucket::default();
         self.health.clear();
     }
 
@@ -396,7 +461,9 @@ impl TelemetryHub {
         protocol: Protocol,
         usage: UsageStats,
     ) -> Option<f64> {
-        let (u_in, u_out) = (usage.input_tokens?, usage.output_tokens?);
+        if !usage.is_complete() {
+            return None;
+        }
         let flagship = config
             .effective_basic_tier_models(Tier::Flagship)
             .into_iter()
@@ -405,10 +472,10 @@ impl TelemetryHub {
                     .provider_by_name(&m.provider)
                     .map(|p| p.protocol == protocol)
                     .unwrap_or(false)
-                    && m.complete_pricing().is_some()
+                    && m.pricing().is_some()
             })?;
-        let (in_p, out_p) = flagship.complete_pricing()?;
-        Some(compute_cost_usd(u_in, u_out, in_p, out_p))
+        let pricing = flagship.pricing()?;
+        compute_usage_cost_usd(usage, protocol, pricing)
     }
 }
 
@@ -461,6 +528,7 @@ mod tests {
                 usage: UsageStats {
                     input_tokens: Some(1000),
                     output_tokens: Some(500),
+                    ..Default::default()
                 },
                 estimated_cost_usd: Some(0.0005),
                 actual_cost_usd: Some(0.00045),
@@ -479,7 +547,110 @@ mod tests {
         let summary = hub.summary();
         assert_eq!(summary.total_requests, 3);
         assert_eq!(summary.flash_requests, 3);
+        assert_eq!(summary.flash_tokens, 4500);
+        assert_eq!(summary.flash_avg_ttft_ms, Some(12));
+        assert_eq!(summary.flagship_avg_ttft_ms, None);
         assert!((summary.estimated_savings_usd - 0.015).abs() < 1e-9);
         assert!(!summary.cost_has_unknowns);
+    }
+
+    #[test]
+    fn telemetry_hub_tracks_tier_ttft_speedup_and_feeds_ledger() {
+        let hub = TelemetryHub::new(16);
+        let ts = 20_789 * 86_400_000 + 3_600_000;
+        hub.record(RequestTelemetry {
+            audit: Default::default(),
+            request_id: "fl-1".into(),
+            timestamp_ms: ts,
+            protocol: Protocol::Responses,
+            route_group: None,
+            matched_rule: None,
+            requested_model: "auto".into(),
+            alias: ModelAlias::Auto,
+            target_tier: Some(Tier::Flash),
+            actual_model: Some("flash-1".into()),
+            provider: Some("p1".into()),
+            reason_code: "narrow_task".into(),
+            attempts: 1,
+            ttft_ms: Some(300),
+            duration_ms: 900,
+            status: "completed".into(),
+            error_code: None,
+            usage: UsageStats {
+                input_tokens: Some(400),
+                output_tokens: Some(200),
+                ..Default::default()
+            },
+            estimated_cost_usd: Some(0.0005),
+            actual_cost_usd: Some(0.0004),
+            baseline_flagship_cost_usd: Some(0.0044),
+            cost_status: CostStatus::Reconciled,
+        });
+        hub.record(RequestTelemetry {
+            audit: Default::default(),
+            request_id: "fg-1".into(),
+            timestamp_ms: ts + 1000,
+            protocol: Protocol::Responses,
+            route_group: None,
+            matched_rule: None,
+            requested_model: "auto".into(),
+            alias: ModelAlias::Auto,
+            target_tier: Some(Tier::Flagship),
+            actual_model: Some("flagship-1".into()),
+            provider: Some("p1".into()),
+            reason_code: "complex_task".into(),
+            attempts: 1,
+            ttft_ms: Some(1500),
+            duration_ms: 4200,
+            status: "completed".into(),
+            error_code: None,
+            usage: UsageStats {
+                input_tokens: Some(1000),
+                output_tokens: Some(500),
+                ..Default::default()
+            },
+            estimated_cost_usd: Some(0.01),
+            actual_cost_usd: Some(0.01),
+            baseline_flagship_cost_usd: Some(0.01),
+            cost_status: CostStatus::Reconciled,
+        });
+        // Failed request must not pollute TTFT averages
+        hub.record(RequestTelemetry {
+            audit: Default::default(),
+            request_id: "err-1".into(),
+            timestamp_ms: ts + 2000,
+            protocol: Protocol::Responses,
+            route_group: None,
+            matched_rule: None,
+            requested_model: "auto".into(),
+            alias: ModelAlias::Auto,
+            target_tier: Some(Tier::Flagship),
+            actual_model: Some("flagship-1".into()),
+            provider: Some("p1".into()),
+            reason_code: "complex_task".into(),
+            attempts: 1,
+            ttft_ms: Some(10),
+            duration_ms: 10,
+            status: "upstream_error".into(),
+            error_code: Some("upstream_5xx".into()),
+            usage: UsageStats::default(),
+            estimated_cost_usd: None,
+            actual_cost_usd: None,
+            baseline_flagship_cost_usd: None,
+            cost_status: CostStatus::UnknownUsage,
+        });
+
+        let summary = hub.summary();
+        assert_eq!(summary.flash_avg_ttft_ms, Some(300));
+        assert_eq!(summary.flagship_avg_ttft_ms, Some(1500));
+        assert_eq!(summary.ttft_saved_per_flash_ms, Some(1200));
+        assert_eq!(summary.ttft_speedup_ratio, Some(5.0));
+        assert_eq!(summary.estimated_total_ttft_saved_ms, Some(1200));
+        assert_eq!(summary.flash_tokens, 600);
+        assert_eq!(summary.flagship_tokens, 1500);
+
+        let snap = hub.ledger().snapshot_at(7, 0, ts + 5000);
+        assert_eq!(snap.totals.total_requests, 3);
+        assert_eq!(snap.totals.ttft_speedup_ratio, Some(5.0));
     }
 }

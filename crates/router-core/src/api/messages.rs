@@ -168,6 +168,7 @@ pub async fn handle_messages(
 
     let (mut plan, upstream_proto) = match select_runtime_route(
         &state,
+        &request_id,
         &route_req,
         &model_str,
         PreviewInbound::Messages,
@@ -375,14 +376,15 @@ pub async fn handle_messages(
                     request_id,
                     started_at,
                     affinity_target: target_for_affinity,
+                    estimated_input_tokens,
+                    unestimable_input: unestimable_for_budget,
                 },
-                estimated_input_tokens,
             ));
         }
         let extractor = MessagesSseExtractor {
             affinity: state.affinity.clone(),
             target: target_for_affinity.clone(),
-            usage: UsageStats::default(),
+            usage: crate::api::common::AnthropicUsageAccumulator::default(),
             active_signature_buf: None,
         };
         let mut resp = spawn_sse_relay(
@@ -398,6 +400,8 @@ pub async fn handle_messages(
                 request_id: request_id.clone(),
                 started_at,
                 affinity_target: target_for_affinity,
+                estimated_input_tokens,
+                unestimable_input: unestimable_for_budget,
             },
             Protocol::Messages,
             extractor,
@@ -521,7 +525,7 @@ pub async fn handle_messages(
     }
 
     let ttft_ms = Some(started_at.elapsed().as_millis() as u64);
-    let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, usage);
+    let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, upstream_proto, usage);
     let baseline_flagship_cost_usd =
         TelemetryHub::compute_flagship_baseline_cost(&state.config, upstream_proto, usage);
 
@@ -1054,19 +1058,16 @@ fn record_messages_json_metadata(
         }
     }
     if let Some(u) = val.get("usage") {
-        if let Some(i) = u.get("input_tokens").and_then(|v| v.as_u64()) {
-            usage.input_tokens = Some(i);
-        }
-        if let Some(o) = u.get("output_tokens").and_then(|v| v.as_u64()) {
-            usage.output_tokens = Some(o);
-        }
+        let mut acc = crate::api::common::AnthropicUsageAccumulator::default();
+        acc.observe(u, true);
+        *usage = acc.finish();
     }
 }
 
 struct MessagesSseExtractor {
     affinity: Arc<AffinityStore>,
     target: AffinityTarget,
-    usage: UsageStats,
+    usage: crate::api::common::AnthropicUsageAccumulator,
     active_signature_buf: Option<String>,
 }
 
@@ -1087,12 +1088,9 @@ impl SseMetadataExtractor for MessagesSseExtractor {
         match ev_type {
             "message_start" => {
                 if let Some(u) = val.get("message").and_then(|m| m.get("usage")) {
-                    if let Some(i) = u.get("input_tokens").and_then(|v| v.as_u64()) {
-                        self.usage.input_tokens = Some(i);
-                    }
-                    if let Some(o) = u.get("output_tokens").and_then(|v| v.as_u64()) {
-                        self.usage.output_tokens = Some(o);
-                    }
+                    // Ignore preliminary `message_start.usage.output_tokens` (often 0 or 1);
+                    // final output_tokens arrives in `message_delta` (or falls back locally).
+                    self.usage.observe(u, false);
                 }
             }
             "content_block_start" => {
@@ -1140,12 +1138,7 @@ impl SseMetadataExtractor for MessagesSseExtractor {
             }
             "message_delta" => {
                 if let Some(u) = val.get("usage") {
-                    if let Some(i) = u.get("input_tokens").and_then(|v| v.as_u64()) {
-                        self.usage.input_tokens = Some(i);
-                    }
-                    if let Some(o) = u.get("output_tokens").and_then(|v| v.as_u64()) {
-                        self.usage.output_tokens = Some(o);
-                    }
+                    self.usage.observe(u, true);
                 }
             }
             _ => {}
@@ -1153,7 +1146,7 @@ impl SseMetadataExtractor for MessagesSseExtractor {
     }
 
     fn finish_usage(&self) -> UsageStats {
-        self.usage
+        self.usage.finish()
     }
 }
 

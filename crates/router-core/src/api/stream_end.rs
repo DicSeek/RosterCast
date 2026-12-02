@@ -1,5 +1,5 @@
 //! Terminal events, not HTTP EOF, define success for both upstream SSE wires.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -61,6 +61,207 @@ impl End {
             Self::Completed | Self::Incomplete | Self::UpstreamError
         )
     }
+
+    pub(super) fn allows_usage_estimate(self) -> bool {
+        matches!(self, Self::Completed | Self::Incomplete)
+    }
+}
+
+pub(super) struct StreamOutcome {
+    pub(super) end: End,
+    pub(super) first_byte_at: Option<Instant>,
+    pub(super) output_bytes: u64,
+}
+
+#[derive(Default)]
+struct StreamOutputEstimator {
+    delta_text_bytes: u64,
+    done_item_text_bytes: u64,
+    completed_text_bytes: u64,
+    delta_tool_bytes: u64,
+    seen_tool_names: HashSet<String>,
+    seen_tool_args: HashSet<String>,
+}
+
+impl StreamOutputEstimator {
+    fn observe(&mut self, protocol: Protocol, ev: &Value) {
+        let kind = event_type(ev);
+        match protocol {
+            Protocol::Responses => match kind {
+                "response.output_text.delta"
+                | "response.refusal.delta"
+                | "response.reasoning_text.delta"
+                | "response.reasoning_summary_text.delta" => {
+                    if let Some(d) = ev.get("delta").and_then(Value::as_str) {
+                        self.delta_text_bytes =
+                            self.delta_text_bytes.saturating_add(d.len() as u64);
+                    }
+                }
+                "response.function_call_arguments.delta" => {
+                    if let Some(id) = ev
+                        .get("item_id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        self.seen_tool_args.insert(id.to_string());
+                    }
+                    if let Some(d) = ev.get("delta").and_then(Value::as_str) {
+                        self.delta_tool_bytes =
+                            self.delta_tool_bytes.saturating_add(d.len() as u64);
+                    }
+                }
+                "response.output_item.added" => {
+                    if let Some(item) = ev.get("item") {
+                        if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                            self.observe_responses_tool_item(item, false);
+                        }
+                    }
+                }
+                "response.output_item.done" => {
+                    if let Some(item) = ev.get("item") {
+                        if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                            self.observe_responses_tool_item(item, true);
+                        } else {
+                            self.done_item_text_bytes = self
+                                .done_item_text_bytes
+                                .saturating_add(responses_item_text_bytes(item));
+                        }
+                    }
+                }
+                "response.completed" | "response.incomplete" => {
+                    if let Some(items) = ev
+                        .get("response")
+                        .and_then(|r| r.get("output"))
+                        .and_then(Value::as_array)
+                    {
+                        let mut total_text = 0u64;
+                        for item in items {
+                            if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                                self.observe_responses_tool_item(item, true);
+                            } else {
+                                total_text =
+                                    total_text.saturating_add(responses_item_text_bytes(item));
+                            }
+                        }
+                        if total_text > 0 {
+                            self.completed_text_bytes = total_text;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Protocol::Messages => match kind {
+                "content_block_start" => {
+                    if let Some(cb) = ev.get("content_block") {
+                        match cb.get("type").and_then(Value::as_str) {
+                            Some("text") => {
+                                if let Some(t) = cb.get("text").and_then(Value::as_str) {
+                                    self.delta_text_bytes =
+                                        self.delta_text_bytes.saturating_add(t.len() as u64);
+                                }
+                            }
+                            Some("thinking") => {
+                                if let Some(t) = cb.get("thinking").and_then(Value::as_str) {
+                                    self.delta_text_bytes =
+                                        self.delta_text_bytes.saturating_add(t.len() as u64);
+                                }
+                            }
+                            Some("tool_use") => {
+                                if let Some(n) = cb.get("name").and_then(Value::as_str) {
+                                    self.delta_tool_bytes =
+                                        self.delta_tool_bytes.saturating_add(n.len() as u64);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                "content_block_delta" => {
+                    if let Some(delta) = ev.get("delta") {
+                        match delta.get("type").and_then(Value::as_str) {
+                            Some("text_delta") => {
+                                if let Some(t) = delta.get("text").and_then(Value::as_str) {
+                                    self.delta_text_bytes =
+                                        self.delta_text_bytes.saturating_add(t.len() as u64);
+                                }
+                            }
+                            Some("thinking_delta") => {
+                                if let Some(t) = delta.get("thinking").and_then(Value::as_str) {
+                                    self.delta_text_bytes =
+                                        self.delta_text_bytes.saturating_add(t.len() as u64);
+                                }
+                            }
+                            Some("input_json_delta") => {
+                                if let Some(p) = delta.get("partial_json").and_then(Value::as_str) {
+                                    self.delta_tool_bytes =
+                                        self.delta_tool_bytes.saturating_add(p.len() as u64);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+
+    fn observe_responses_tool_item(&mut self, item: &Value, include_args: bool) {
+        let key = item
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                item.get("call_id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+            });
+        let Some(key) = key else {
+            return;
+        };
+        if self.seen_tool_names.insert(key.to_string()) {
+            if let Some(name) = item.get("name").and_then(Value::as_str) {
+                self.delta_tool_bytes = self.delta_tool_bytes.saturating_add(name.len() as u64);
+            }
+        }
+        if include_args && self.seen_tool_args.insert(key.to_string()) {
+            if let Some(args) = item.get("arguments").and_then(Value::as_str) {
+                self.delta_tool_bytes = self.delta_tool_bytes.saturating_add(args.len() as u64);
+            }
+        }
+    }
+
+    fn total_bytes(&self) -> u64 {
+        let text = if self.delta_text_bytes > 0 {
+            self.delta_text_bytes
+        } else if self.completed_text_bytes > 0 {
+            self.completed_text_bytes
+        } else {
+            self.done_item_text_bytes
+        };
+        text.saturating_add(self.delta_tool_bytes)
+    }
+}
+
+fn responses_item_text_bytes(item: &Value) -> u64 {
+    let mut bytes = 0u64;
+    if let Some(parts) = item.get("content").and_then(Value::as_array) {
+        for part in parts {
+            for field in ["text", "refusal"] {
+                if let Some(s) = part.get(field).and_then(Value::as_str) {
+                    bytes = bytes.saturating_add(s.len() as u64);
+                }
+            }
+        }
+    }
+    if let Some(summary) = item.get("summary").and_then(Value::as_array) {
+        for part in summary {
+            if let Some(s) = part.get("text").and_then(Value::as_str) {
+                bytes = bytes.saturating_add(s.len() as u64);
+            }
+        }
+    }
+    bytes
 }
 
 #[derive(Default)]
@@ -285,10 +486,11 @@ pub(super) async fn forward_sse(
     idle: Duration,
     mut forward: impl FnMut(SseFrame, Option<Value>, Option<End>) -> Result<Vec<Bytes>, End>,
     mut record_tools: impl FnMut(&str),
-) -> (End, Option<Instant>) {
+) -> StreamOutcome {
     let mut stream = response.bytes_stream();
     let mut parser = SseParser::new();
     let mut progress = Progress::default();
+    let mut output_estimator = StreamOutputEstimator::default();
     let mut first = None;
     let end = 'relay: loop {
         let chunk = tokio::select! {
@@ -340,6 +542,9 @@ pub(super) async fn forward_sse(
             {
                 continue;
             }
+            if let Some(ev) = event.as_ref() {
+                output_estimator.observe(protocol, ev);
+            }
             if terminal == Some(End::Completed) {
                 for tool in progress.tools.values() {
                     record_tools(&tool.id);
@@ -367,5 +572,9 @@ pub(super) async fn forward_sse(
             break End::MissingTerminal;
         }
     };
-    (end, first)
+    StreamOutcome {
+        end,
+        first_byte_at: first,
+        output_bytes: output_estimator.total_bytes(),
+    }
 }

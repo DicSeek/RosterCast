@@ -10,18 +10,10 @@ use axum::response::Response;
 use bytes::Bytes;
 
 use crate::api::chat_response::{ChatStreamTranslator, StreamWire};
-use crate::api::common::build_cost_summary;
+use crate::api::common::resolve_stream_usage_and_cost;
 use crate::api::stream_end::{forward_sse, End};
 use crate::config::Protocol;
-use crate::telemetry::{now_unix_ms, RequestTelemetry, TelemetryHub, UsageStats};
-
-fn usage_stats(usage: (u64, u64)) -> UsageStats {
-    // A zero count means the upstream reported nothing, not "used zero tokens".
-    UsageStats {
-        input_tokens: (usage.0 > 0).then_some(usage.0),
-        output_tokens: (usage.1 > 0).then_some(usage.1),
-    }
-}
+use crate::telemetry::{now_unix_ms, RequestTelemetry, TelemetryHub};
 
 /// Starts the relay task and returns the streaming response to the client.
 pub fn spawn_chat_stream(
@@ -40,6 +32,8 @@ pub fn spawn_chat_stream(
         request_id,
         started_at,
         affinity_target,
+        estimated_input_tokens,
+        unestimable_input,
     } = ctx;
     let wire = match upstream_proto {
         Protocol::Responses => StreamWire::Responses,
@@ -57,7 +51,7 @@ pub fn spawn_chat_stream(
 
     tokio::spawn(async move {
         let _permit = permit;
-        let (end, first_byte_at) = forward_sse(
+        let outcome = forward_sse(
             resp,
             upstream_proto,
             &tx,
@@ -81,9 +75,10 @@ pub fn spawn_chat_stream(
             },
         )
         .await;
-        let end = if !end.forward_event() && end != End::ClientDisconnected {
-            let message = end.error_code().unwrap_or_default();
-            let mut result = end;
+        let first_byte_at = outcome.first_byte_at;
+        let end = if !outcome.end.forward_event() && outcome.end != End::ClientDisconnected {
+            let message = outcome.end.error_code().unwrap_or_default();
+            let mut result = outcome.end;
             for chunk in tr.finish_with_error(&message) {
                 if tx.send(Ok(Bytes::from(chunk))).await.is_err() {
                     result = End::ClientDisconnected;
@@ -92,11 +87,19 @@ pub fn spawn_chat_stream(
             }
             result
         } else {
-            end
+            outcome.end
         };
 
-        let usage = usage_stats(tr.usage());
-        let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, usage);
+        let raw_usage = tr.usage_stats();
+        let (usage, actual_cost_usd, cost_status) = resolve_stream_usage_and_cost(
+            &candidate,
+            upstream_proto,
+            raw_usage,
+            end.allows_usage_estimate(),
+            estimated_input_tokens,
+            unestimable_input,
+            outcome.output_bytes,
+        );
         let baseline_flagship_cost_usd =
             TelemetryHub::compute_flagship_baseline_cost(&state.config, upstream_proto, usage);
         state.telemetry.record(RequestTelemetry {

@@ -20,7 +20,8 @@ use crate::api::chat_request::{
     normalize_messages, render_messages, render_responses_input, render_tools,
 };
 use crate::api::chat_response::{
-    completion_json, from_messages_json, from_responses_json, ChatMessage,
+    completion_json_with_usage, from_messages_json_with_usage, from_responses_json_with_usage,
+    ChatMessage,
 };
 use crate::api::chat_translate::{chat_error, parse_chat_signals};
 use crate::api::common::select_runtime_route;
@@ -401,48 +402,55 @@ pub async fn handle_chat_completions(
         difficulty: parsed.difficulty,
     };
 
-    let (mut plan, upstream_proto) =
-        match select_runtime_route(&state, &route_req, &model_str, PreviewInbound::Chat).await {
-            Ok(p) => p,
-            Err(err) => {
-                if state.config.route_group_for_model(&model_str).is_none()
-                    && err.kind == crate::routing::RouteErrorKind::UnsupportedProtocol
-                    && route_req.required_capabilities.structured_output
-                {
-                    render_response_format(obj, Protocol::Messages)?;
-                }
-                state.telemetry.record(RequestTelemetry {
-                    audit: (*err.audit).clone(),
-                    request_id,
-                    timestamp_ms: now_unix_ms(),
-                    protocol: proto,
-                    route_group: err.route_group.clone().or_else(|| {
-                        state
-                            .config
-                            .route_group_for_model(&model_str)
-                            .map(|group| group.id.clone())
-                    }),
-                    matched_rule: err.matched_rule.clone(),
-                    requested_model: model_str,
-                    alias,
-                    target_tier: None,
-                    actual_model: None,
-                    provider: None,
-                    reason_code: err.kind.code().to_string(),
-                    attempts: 0,
-                    ttft_ms: None,
-                    duration_ms: started_at.elapsed().as_millis() as u64,
-                    status: "rejected".to_string(),
-                    error_code: Some(err.kind.code().to_string()),
-                    usage: UsageStats::default(),
-                    estimated_cost_usd: None,
-                    actual_cost_usd: None,
-                    baseline_flagship_cost_usd: None,
-                    cost_status: CostStatus::UnknownUsage,
-                });
-                return Err(GatewayError::from_route_error(proto, err));
+    let (mut plan, upstream_proto) = match select_runtime_route(
+        &state,
+        &request_id,
+        &route_req,
+        &model_str,
+        PreviewInbound::Chat,
+    )
+    .await
+    {
+        Ok(p) => p,
+        Err(err) => {
+            if state.config.route_group_for_model(&model_str).is_none()
+                && err.kind == crate::routing::RouteErrorKind::UnsupportedProtocol
+                && route_req.required_capabilities.structured_output
+            {
+                render_response_format(obj, Protocol::Messages)?;
             }
-        };
+            state.telemetry.record(RequestTelemetry {
+                audit: (*err.audit).clone(),
+                request_id,
+                timestamp_ms: now_unix_ms(),
+                protocol: proto,
+                route_group: err.route_group.clone().or_else(|| {
+                    state
+                        .config
+                        .route_group_for_model(&model_str)
+                        .map(|group| group.id.clone())
+                }),
+                matched_rule: err.matched_rule.clone(),
+                requested_model: model_str,
+                alias,
+                target_tier: None,
+                actual_model: None,
+                provider: None,
+                reason_code: err.kind.code().to_string(),
+                attempts: 0,
+                ttft_ms: None,
+                duration_ms: started_at.elapsed().as_millis() as u64,
+                status: "rejected".to_string(),
+                error_code: Some(err.kind.code().to_string()),
+                usage: UsageStats::default(),
+                estimated_cost_usd: None,
+                actual_cost_usd: None,
+                baseline_flagship_cost_usd: None,
+                cost_status: CostStatus::UnknownUsage,
+            });
+            return Err(GatewayError::from_route_error(proto, err));
+        }
+    };
 
     let endpoint = match upstream_proto {
         Protocol::Responses => "/responses",
@@ -588,6 +596,8 @@ pub async fn handle_chat_completions(
                 request_id,
                 started_at,
                 affinity_target: target_for_affinity,
+                estimated_input_tokens,
+                unestimable_input: unestimable_for_budget,
             },
             upstream_proto,
         ));
@@ -640,10 +650,14 @@ pub async fn handle_chat_completions(
     validate_upstream_json(&upstream_json, upstream_proto).map_err(invalid_upstream_reply)?;
 
     let mut msg = ChatMessage::default();
-    let mut usage = (0, 0);
+    let mut raw_usage = UsageStats::default();
     match upstream_proto {
-        Protocol::Responses => from_responses_json(&upstream_json, &mut msg, &mut usage),
-        Protocol::Messages => from_messages_json(&upstream_json, &mut msg, &mut usage),
+        Protocol::Responses => {
+            from_responses_json_with_usage(&upstream_json, &mut msg, &mut raw_usage)
+        }
+        Protocol::Messages => {
+            from_messages_json_with_usage(&upstream_json, &mut msg, &mut raw_usage)
+        }
     }
 
     // A tool call binds the conversation to the upstream that made it, so the
@@ -661,10 +675,13 @@ pub async fn handle_chat_completions(
 
     // A zero count means the upstream reported nothing, not "used zero tokens".
     let usage_stats = UsageStats {
-        input_tokens: (usage.0 > 0).then_some(usage.0),
-        output_tokens: (usage.1 > 0).then_some(usage.1),
+        input_tokens: raw_usage.input_tokens.filter(|&v| v > 0),
+        output_tokens: raw_usage.output_tokens.filter(|&v| v > 0),
+        cache_read_input_tokens: raw_usage.cache_read_input_tokens.filter(|&v| v > 0),
+        cache_creation_input_tokens: raw_usage.cache_creation_input_tokens.filter(|&v| v > 0),
     };
-    let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, usage_stats);
+    let (actual_cost_usd, cost_status) =
+        build_cost_summary(&candidate, upstream_proto, usage_stats);
     let baseline_flagship_cost_usd =
         TelemetryHub::compute_flagship_baseline_cost(&state.config, upstream_proto, usage_stats);
 
@@ -696,7 +713,12 @@ pub async fn handle_chat_completions(
         cost_status,
     });
 
-    let completion = completion_json(&format!("chatcmpl-{request_id}"), &model_str, &msg, usage);
+    let completion = completion_json_with_usage(
+        &format!("chatcmpl-{request_id}"),
+        &model_str,
+        &msg,
+        usage_stats,
+    );
     let mut resp = (
         StatusCode::OK,
         [(

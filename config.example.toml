@@ -4,8 +4,11 @@
 # Secrets are NEVER written to this file; they come from Windows Credential Manager or env vars.
 
 [server]
-# Must be a loopback address (127.0.0.1 or [::1]).
+# Loopback by default (127.0.0.1 or [::1]).
+# For Docker / WSL / private LAN, set listen = "0.0.0.0:8787" AND allow_non_loopback = true
+# (requires a strong random local token of at least 24 characters).
 listen = "127.0.0.1:8787"
+allow_non_loopback = false
 # Secret reference name for the local client bearer / x-api-key token.
 token_env = "ROUTER_LOCAL_TOKEN"
 # Secret source: "env_or_keyring" | "keyring" | "env"
@@ -63,6 +66,13 @@ unrecognized_model_policy = "reject"
 # When enabled, local hard_rules and role evidence always run first; the remote
 # classifier is only called if the local layers return Undecided.
 
+# Optional online Contextual Bandit (Discounted LinUCB, experimental, off by default):
+# Run in "shadow" mode first and inspect `model-router-cli shadow-report` before enabling "active".
+# [routing.bandit]
+# mode = "off"             # "off" | "shadow" | "active"
+# discount_factor = 0.99   # forgetting factor in (0.5, 1.0]; 0.99 ≈ 100-request effective window
+# penalize_tool_errors = false
+
 # --- Upstream Providers ---
 # `base_url` must be the protocol root including version segment (e.g. https://host.example/v1),
 # NOT the full endpoint path (/v1/responses or /v1/messages).
@@ -100,6 +110,7 @@ context_window = 1000000
 max_output_tokens = 32768
 input_price_per_million_usd = 0.40
 output_price_per_million_usd = 1.60
+cache_read_price_per_million_usd = 0.10
 [models.capabilities]
 text = true
 function_tools = true
@@ -115,6 +126,7 @@ context_window = 400000
 max_output_tokens = 65536
 input_price_per_million_usd = 1.25
 output_price_per_million_usd = 10.00
+cache_read_price_per_million_usd = 0.125
 [models.capabilities]
 text = true
 function_tools = true
@@ -130,6 +142,8 @@ context_window = 200000
 max_output_tokens = 16384
 input_price_per_million_usd = 1.00
 output_price_per_million_usd = 5.00
+cache_read_price_per_million_usd = 0.10
+cache_write_price_per_million_usd = 1.25
 [models.capabilities]
 text = true
 function_tools = true
@@ -145,6 +159,8 @@ context_window = 200000
 max_output_tokens = 32768
 input_price_per_million_usd = 15.00
 output_price_per_million_usd = 75.00
+cache_read_price_per_million_usd = 1.50
+cache_write_price_per_million_usd = 18.75
 [models.capabilities]
 text = true
 function_tools = true

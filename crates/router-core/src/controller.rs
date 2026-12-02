@@ -68,9 +68,11 @@ impl GatewayController {
             last_error: None,
         };
         let snapshot = build_status(&config, &lifecycle, RuntimeModeOverride::Auto);
+        let telemetry = Arc::new(TelemetryHub::default());
+        telemetry.set_bandit_config(config.routing.bandit.clone());
         Self {
             config: StdRwLock::new(config),
-            telemetry: Arc::new(TelemetryHub::default()),
+            telemetry,
             affinity: StdRwLock::new(affinity),
             mode_override: Arc::new(StdRwLock::new(RuntimeModeOverride::Auto)),
             auto_route_target: Arc::new(StdRwLock::new("auto".into())),
@@ -350,6 +352,8 @@ impl GatewayController {
             }
         }
         *self.config.write().expect("config lock poisoned") = new_config.clone();
+        self.telemetry
+            .set_bandit_config(new_config.routing.bandit.clone());
         guard.last_secrets = Some(secrets);
         guard.last_error = None;
         Ok(self.sync_snapshot(&new_config, &guard))
@@ -367,6 +371,8 @@ impl GatewayController {
             .await;
         }
         *self.config.write().expect("config lock poisoned") = new_config.clone();
+        self.telemetry
+            .set_bandit_config(new_config.routing.bandit.clone());
         guard.last_secrets = None;
         *self.affinity.write().expect("affinity lock poisoned") = Arc::new(AffinityStore::new(
             Duration::from_secs(new_config.routing.affinity_ttl_secs),

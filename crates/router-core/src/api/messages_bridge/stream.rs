@@ -9,7 +9,7 @@ use bytes::Bytes;
 use serde_json::Value;
 
 use crate::affinity::AffinityKey;
-use crate::api::common::build_cost_summary;
+use crate::api::common::{estimate_bytes_tokens, resolve_stream_usage_and_cost};
 use crate::api::messages_bridge::response::{fold_output, read_usage};
 use crate::api::stream_end::{forward_sse, responses_finish_reason, End};
 use crate::config::Protocol;
@@ -45,6 +45,7 @@ pub struct ResponsesToMessagesStream {
     closed_tools: HashSet<String>,
     tool_call_ids: Vec<String>,
     usage: UsageStats,
+    emitted_output_bytes: u64,
 }
 
 impl ResponsesToMessagesStream {
@@ -62,6 +63,7 @@ impl ResponsesToMessagesStream {
             closed_tools: HashSet::new(),
             tool_call_ids: Vec::new(),
             usage: UsageStats::default(),
+            emitted_output_bytes: 0,
         }
     }
 
@@ -140,6 +142,7 @@ impl ResponsesToMessagesStream {
         if !call_id.is_empty() && !self.tool_call_ids.iter().any(|id| id == call_id) {
             self.tool_call_ids.push(call_id.to_string());
         }
+        self.emitted_output_bytes = self.emitted_output_bytes.saturating_add(name.len() as u64);
         out.push(sse_event(
             "content_block_start",
             &serde_json::json!({
@@ -166,6 +169,9 @@ impl ResponsesToMessagesStream {
             return;
         };
         self.args_seen.insert(item_id.to_string());
+        self.emitted_output_bytes = self
+            .emitted_output_bytes
+            .saturating_add(partial.len() as u64);
         out.push(sse_event(
             "content_block_delta",
             &serde_json::json!({
@@ -184,6 +190,8 @@ impl ResponsesToMessagesStream {
                 "text" => {
                     let index = self.start_text(out);
                     let text = block.get("text").and_then(Value::as_str).unwrap_or("");
+                    self.emitted_output_bytes =
+                        self.emitted_output_bytes.saturating_add(text.len() as u64);
                     out.push(sse_event(
                         "content_block_delta",
                         &serde_json::json!({
@@ -229,15 +237,38 @@ impl ResponsesToMessagesStream {
 
     fn push_tail(&mut self, out: &mut Vec<String>, stop_reason: &str) {
         self.finished = true;
+        let reported_input = self.usage.input_tokens.filter(|&v| v > 0);
+        let reported_output = self
+            .usage
+            .output_tokens
+            .filter(|&v| v > 0 || self.emitted_output_bytes == 0);
+        let total_in = reported_input.unwrap_or(self.input_estimate);
+        let mut usage_obj = serde_json::Map::new();
+        if let Some(cr) = reported_input
+            .and(self.usage.cache_read_input_tokens)
+            .filter(|&v| v > 0)
+        {
+            let clamped_cr = cr.min(total_in);
+            usage_obj.insert(
+                "input_tokens".into(),
+                Value::from(total_in.saturating_sub(clamped_cr)),
+            );
+            usage_obj.insert("cache_read_input_tokens".into(), Value::from(clamped_cr));
+        } else {
+            usage_obj.insert("input_tokens".into(), Value::from(total_in));
+        }
+        usage_obj.insert(
+            "output_tokens".into(),
+            Value::from(
+                reported_output.unwrap_or_else(|| estimate_bytes_tokens(self.emitted_output_bytes)),
+            ),
+        );
         out.push(sse_event(
             "message_delta",
             &serde_json::json!({
                 "type": "message_delta",
                 "delta": { "stop_reason": stop_reason, "stop_sequence": Value::Null },
-                "usage": {
-                    "input_tokens": self.usage.input_tokens.unwrap_or(self.input_estimate),
-                    "output_tokens": self.usage.output_tokens.unwrap_or(0),
-                },
+                "usage": Value::Object(usage_obj),
             }),
         ));
         out.push(sse_event(
@@ -274,6 +305,8 @@ impl ResponsesToMessagesStream {
             "response.output_text.delta" => {
                 if let Some(delta) = ev.get("delta").and_then(Value::as_str) {
                     if !delta.is_empty() {
+                        self.emitted_output_bytes =
+                            self.emitted_output_bytes.saturating_add(delta.len() as u64);
                         let index = match self.open {
                             Some(OpenBlock {
                                 index,
@@ -380,10 +413,7 @@ impl ResponsesToMessagesStream {
 // ---------------------------------------------------------------------------
 
 /// 启动翻译中继任务，并把 Anthropic SSE 响应返回给客户端。
-pub fn spawn_messages_stream(
-    ctx: crate::api::common::StreamRelayContext,
-    input_estimate: u64,
-) -> Response {
+pub fn spawn_messages_stream(ctx: crate::api::common::StreamRelayContext) -> Response {
     let crate::api::common::StreamRelayContext {
         state,
         permit,
@@ -396,12 +426,14 @@ pub fn spawn_messages_stream(
         request_id,
         started_at,
         affinity_target,
+        estimated_input_tokens,
+        unestimable_input,
     } = ctx;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(16);
     let mut tr = ResponsesToMessagesStream::new(
         &format!("msg_{request_id}"),
         &requested_model,
-        input_estimate,
+        estimated_input_tokens,
     );
 
     let header_reason = HeaderValue::from_str(&plan.reason_code).ok();
@@ -410,7 +442,7 @@ pub fn spawn_messages_stream(
 
     tokio::spawn(async move {
         let _permit = permit;
-        let (end, first_byte_at) = forward_sse(
+        let outcome = forward_sse(
             resp,
             Protocol::Responses,
             &tx,
@@ -433,9 +465,10 @@ pub fn spawn_messages_stream(
             },
         )
         .await;
-        let end = if !end.forward_event() && end != End::ClientDisconnected {
-            let message = end.error_code().unwrap_or_default();
-            let mut result = end;
+        let first_byte_at = outcome.first_byte_at;
+        let end = if !outcome.end.forward_event() && outcome.end != End::ClientDisconnected {
+            let message = outcome.end.error_code().unwrap_or_default();
+            let mut result = outcome.end;
             for chunk in tr.finish_with_error(&message) {
                 if tx.send(Ok(Bytes::from(chunk))).await.is_err() {
                     result = End::ClientDisconnected;
@@ -444,11 +477,19 @@ pub fn spawn_messages_stream(
             }
             result
         } else {
-            end
+            outcome.end
         };
 
-        let usage = tr.usage();
-        let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, usage);
+        let raw_usage = tr.usage();
+        let (usage, actual_cost_usd, cost_status) = resolve_stream_usage_and_cost(
+            &candidate,
+            Protocol::Responses,
+            raw_usage,
+            end.allows_usage_estimate(),
+            estimated_input_tokens,
+            unestimable_input,
+            outcome.output_bytes,
+        );
         let baseline_flagship_cost_usd =
             TelemetryHub::compute_flagship_baseline_cost(&state.config, Protocol::Responses, usage);
         state.telemetry.record(RequestTelemetry {
@@ -637,5 +678,27 @@ mod tests {
         let tail = tr.finish_with_error(&err).join("");
         assert!(tail.contains("event: error"));
         assert!(tail.contains("\"message\":\"boom\""));
+    }
+
+    #[test]
+    fn stream_translation_estimates_output_tokens_when_upstream_omits_usage() {
+        let mut tr = ResponsesToMessagesStream::new("msg_1", "auto", 11);
+        let mut all = String::new();
+        for ev in [
+            serde_json::json!({"type": "response.output_text.delta", "delta": "你好世界"}), // 12 UTF-8 bytes -> 4 tokens
+            serde_json::json!({"type": "response.completed", "response": {"id": "resp_1", "status": "completed"}}),
+        ] {
+            all.push_str(&tr.on_event(&ev).unwrap().join(""));
+        }
+        let frames = parse_sse(&all);
+        let delta = frames
+            .iter()
+            .find(|(name, _)| name == "message_delta")
+            .map(|(_, data)| data)
+            .expect("message_delta present");
+        assert_eq!(delta["usage"]["input_tokens"], 11);
+        assert_eq!(delta["usage"]["output_tokens"], 4);
+        // Raw upstream usage remains empty so telemetry classifies this as EstimatedOnly.
+        assert_eq!(tr.usage(), UsageStats::default());
     }
 }

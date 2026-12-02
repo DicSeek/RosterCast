@@ -384,6 +384,8 @@ pub mod health {
                     estimated_cost_usd: None,
                     input_price_per_million_usd: input_price,
                     output_price_per_million_usd: input_price.map(|p| p * 3.0),
+                    cache_read_price_per_million_usd: None,
+                    cache_write_price_per_million_usd: None,
                 },
                 Protocol::Responses,
             )
@@ -670,6 +672,23 @@ pub struct ResolvedCandidate {
     pub estimated_cost_usd: Option<f64>,
     pub input_price_per_million_usd: Option<f64>,
     pub output_price_per_million_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_price_per_million_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_price_per_million_usd: Option<f64>,
+}
+
+impl ResolvedCandidate {
+    pub fn pricing(&self) -> Option<crate::telemetry::ModelPricing> {
+        let input_per_million_usd = self.input_price_per_million_usd?;
+        let output_per_million_usd = self.output_price_per_million_usd?;
+        Some(crate::telemetry::ModelPricing {
+            input_per_million_usd,
+            output_per_million_usd,
+            cache_read_per_million_usd: self.cache_read_price_per_million_usd,
+            cache_write_per_million_usd: self.cache_write_price_per_million_usd,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

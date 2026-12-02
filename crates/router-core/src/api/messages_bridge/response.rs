@@ -57,12 +57,7 @@ fn function_call_block(id: &str, name: &str, args: &str) -> Value {
 
 pub(super) fn read_usage(root: &Value, usage: &mut UsageStats) {
     if let Some(u) = root.get("usage") {
-        if let Some(i) = u.get("input_tokens").and_then(Value::as_u64) {
-            usage.input_tokens = Some(i);
-        }
-        if let Some(o) = u.get("output_tokens").and_then(Value::as_u64) {
-            usage.output_tokens = Some(o);
-        }
+        crate::api::common::parse_responses_usage_object(u, usage);
     }
 }
 
@@ -132,6 +127,26 @@ pub fn responses_json_to_messages(
         .map(str::to_string)
         .collect();
 
+    let total_in = usage.input_tokens.unwrap_or(0);
+    let mut usage_obj = serde_json::Map::new();
+    if let Some(cr) = usage.cache_read_input_tokens.filter(|&v| v > 0) {
+        let clamped_cr = cr.min(total_in);
+        usage_obj.insert(
+            "input_tokens".into(),
+            Value::from(total_in.saturating_sub(clamped_cr)),
+        );
+        usage_obj.insert("cache_read_input_tokens".into(), Value::from(clamped_cr));
+    } else {
+        usage_obj.insert("input_tokens".into(), Value::from(total_in));
+    }
+    if let Some(cw) = usage.cache_creation_input_tokens.filter(|&v| v > 0) {
+        usage_obj.insert("cache_creation_input_tokens".into(), Value::from(cw));
+    }
+    usage_obj.insert(
+        "output_tokens".into(),
+        Value::from(usage.output_tokens.unwrap_or(0)),
+    );
+
     let message = serde_json::json!({
         "id": id,
         "type": "message",
@@ -140,10 +155,7 @@ pub fn responses_json_to_messages(
         "content": content,
         "stop_reason": stop_reason,
         "stop_sequence": Value::Null,
-        "usage": {
-            "input_tokens": usage.input_tokens.unwrap_or(0),
-            "output_tokens": usage.output_tokens.unwrap_or(0),
-        },
+        "usage": Value::Object(usage_obj),
     });
     Ok((message, tool_ids))
 }

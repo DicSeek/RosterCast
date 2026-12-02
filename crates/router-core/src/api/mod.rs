@@ -77,6 +77,7 @@ impl AppState {
     ) -> Result<Self, String> {
         let upstream = UpstreamClient::new(&config)?;
         let concurrency = Arc::new(Semaphore::new(config.server.max_concurrency));
+        telemetry.set_bandit_config(config.routing.bandit.clone());
         Ok(Self {
             config,
             secrets,

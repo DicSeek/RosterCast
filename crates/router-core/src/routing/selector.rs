@@ -50,6 +50,13 @@ pub fn select_route_plan_for_model_with_health(
     )
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct RuntimeRoutingContext<'a> {
+    pub health: Option<&'a crate::routing::health::ProviderHealthTracker>,
+    pub bandit: Option<&'a crate::routing::bandit::BanditRouter>,
+    pub request_id: Option<&'a str>,
+}
+
 pub fn select_route_plan_for_model_with_runtime(
     config: &Config,
     affinity: &AffinityStore,
@@ -66,12 +73,47 @@ pub fn select_route_plan_for_model_with_runtime(
         mode_override,
         requested_model,
         &[req.protocol],
-        health,
-        bandit,
+        RuntimeRoutingContext {
+            health,
+            bandit,
+            request_id: None,
+        },
     )
     .map(|(plan, _)| plan)
 }
 
+pub fn select_for_inbound_with_context(
+    config: &Config,
+    affinity: &AffinityStore,
+    req: &RouteRequest,
+    mode_override: RuntimeModeOverride,
+    requested_model: &str,
+    inbound: PreviewInbound,
+    ctx: RuntimeRoutingContext<'_>,
+) -> Result<(RoutePlan, Protocol), RouteError> {
+    let protocols: &[_] = match inbound {
+        PreviewInbound::Responses => &[Protocol::Responses],
+        PreviewInbound::Chat if req.required_capabilities.structured_output => {
+            &[Protocol::Responses]
+        }
+        PreviewInbound::Chat => &[Protocol::Responses, Protocol::Messages],
+        PreviewInbound::Messages if req.required_capabilities.upstream_state => {
+            &[Protocol::Messages]
+        }
+        PreviewInbound::Messages => &[Protocol::Messages, Protocol::Responses],
+    };
+    select_for_model_protocols(
+        config,
+        affinity,
+        req,
+        mode_override,
+        requested_model,
+        protocols,
+        ctx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn select_for_model_protocols(
     config: &Config,
     affinity: &AffinityStore,
@@ -79,21 +121,12 @@ fn select_for_model_protocols(
     mode_override: RuntimeModeOverride,
     requested_model: &str,
     protocols: &[Protocol],
-    health: Option<&crate::routing::health::ProviderHealthTracker>,
-    bandit: Option<&crate::routing::bandit::BanditRouter>,
+    ctx: RuntimeRoutingContext<'_>,
 ) -> Result<(RoutePlan, Protocol), RouteError> {
     if let Some(group) = config.route_group_for_model(requested_model) {
         groups::select_group_for_protocols(config, affinity, req, group, protocols)
     } else {
-        select_for_protocols(
-            config,
-            affinity,
-            req,
-            mode_override,
-            protocols,
-            health,
-            bandit,
-        )
+        select_for_protocols(config, affinity, req, mode_override, protocols, ctx)
     }
 }
 
@@ -120,8 +153,7 @@ fn select_for_protocols(
     req: &RouteRequest,
     mode_override: RuntimeModeOverride,
     protocols: &[Protocol],
-    health: Option<&crate::routing::health::ProviderHealthTracker>,
-    bandit: Option<&crate::routing::bandit::BanditRouter>,
+    ctx: RuntimeRoutingContext<'_>,
 ) -> Result<(RoutePlan, Protocol), RouteError> {
     if !config.is_basic_routing_enabled() {
         return Err(RouteError::new(
@@ -179,18 +211,19 @@ fn select_for_protocols(
         filter_tier_candidates(config, req, protocols, desired_tier, &mut tracker);
 
     if !primary_tier_candidates.is_empty() {
-        if let Some(health) = health {
+        if let Some(health) = ctx.health {
             health.rank_candidates(
                 &mut primary_tier_candidates,
                 config.routing.provider_selection_policy,
             );
         }
-        if let Some(bandit) = bandit {
-            bandit.apply_to_candidates(
+        if let Some(bandit) = ctx.bandit {
+            bandit.apply_to_candidates_for_request(
+                ctx.request_id,
                 &mut primary_tier_candidates,
                 req,
                 &config.routing.bandit,
-                health,
+                ctx.health,
             );
         }
         return Ok(finalize_plan(
@@ -214,18 +247,19 @@ fn select_for_protocols(
             &mut escalate_tracker,
         );
         if !escalated_candidates.is_empty() {
-            if let Some(health) = health {
+            if let Some(health) = ctx.health {
                 health.rank_candidates(
                     &mut escalated_candidates,
                     config.routing.provider_selection_policy,
                 );
             }
-            if let Some(bandit) = bandit {
-                bandit.apply_to_candidates(
+            if let Some(bandit) = ctx.bandit {
+                bandit.apply_to_candidates_for_request(
+                    ctx.request_id,
                     &mut escalated_candidates,
                     req,
                     &config.routing.bandit,
-                    health,
+                    ctx.health,
                 );
             }
             let reason = if tracker.had_capability_reject {
@@ -674,6 +708,8 @@ fn evaluate_candidate(
         estimated_cost_usd,
         input_price_per_million_usd: pricing.map(|(i, _)| i),
         output_price_per_million_usd: pricing.map(|(_, o)| o),
+        cache_read_price_per_million_usd: model.cache_read_price_per_million_usd,
+        cache_write_price_per_million_usd: model.cache_write_price_per_million_usd,
     })
 }
 
@@ -849,8 +885,11 @@ pub fn select_chat_route_for_model_with_runtime(
         mode_override,
         requested_model,
         protocols,
-        health,
-        bandit,
+        RuntimeRoutingContext {
+            health,
+            bandit,
+            request_id: None,
+        },
     )
 }
 
@@ -920,8 +959,11 @@ pub fn select_messages_route_for_model_with_runtime(
         mode_override,
         requested_model,
         protocols,
-        health,
-        bandit,
+        RuntimeRoutingContext {
+            health,
+            bandit,
+            request_id: None,
+        },
     )
 }
 

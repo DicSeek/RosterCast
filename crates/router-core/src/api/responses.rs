@@ -146,43 +146,49 @@ pub async fn handle_responses(
         difficulty: parsed.difficulty,
     };
 
-    let mut plan =
-        match select_runtime_route(&state, &route_req, &model_str, PreviewInbound::Responses).await
-        {
-            Ok((plan, _)) => plan,
-            Err(err) => {
-                state.telemetry.record(RequestTelemetry {
-                    audit: (*err.audit).clone(),
-                    request_id,
-                    timestamp_ms: now_unix_ms(),
-                    protocol: Protocol::Responses,
-                    route_group: err.route_group.clone().or_else(|| {
-                        state
-                            .config
-                            .route_group_for_model(&model_str)
-                            .map(|group| group.id.clone())
-                    }),
-                    matched_rule: err.matched_rule.clone(),
-                    requested_model: model_str,
-                    alias,
-                    target_tier: None,
-                    actual_model: None,
-                    provider: None,
-                    reason_code: err.kind.code().to_string(),
-                    attempts: 0,
-                    ttft_ms: None,
-                    duration_ms: started_at.elapsed().as_millis() as u64,
-                    status: "rejected".to_string(),
-                    error_code: Some(err.kind.code().to_string()),
-                    usage: UsageStats::default(),
-                    estimated_cost_usd: None,
-                    actual_cost_usd: None,
-                    baseline_flagship_cost_usd: None,
-                    cost_status: CostStatus::UnknownUsage,
-                });
-                return Err(GatewayError::from_route_error(Protocol::Responses, err));
-            }
-        };
+    let mut plan = match select_runtime_route(
+        &state,
+        &request_id,
+        &route_req,
+        &model_str,
+        PreviewInbound::Responses,
+    )
+    .await
+    {
+        Ok((plan, _)) => plan,
+        Err(err) => {
+            state.telemetry.record(RequestTelemetry {
+                audit: (*err.audit).clone(),
+                request_id,
+                timestamp_ms: now_unix_ms(),
+                protocol: Protocol::Responses,
+                route_group: err.route_group.clone().or_else(|| {
+                    state
+                        .config
+                        .route_group_for_model(&model_str)
+                        .map(|group| group.id.clone())
+                }),
+                matched_rule: err.matched_rule.clone(),
+                requested_model: model_str,
+                alias,
+                target_tier: None,
+                actual_model: None,
+                provider: None,
+                reason_code: err.kind.code().to_string(),
+                attempts: 0,
+                ttft_ms: None,
+                duration_ms: started_at.elapsed().as_millis() as u64,
+                status: "rejected".to_string(),
+                error_code: Some(err.kind.code().to_string()),
+                usage: UsageStats::default(),
+                estimated_cost_usd: None,
+                actual_cost_usd: None,
+                baseline_flagship_cost_usd: None,
+                cost_status: CostStatus::UnknownUsage,
+            });
+            return Err(GatewayError::from_route_error(Protocol::Responses, err));
+        }
+    };
 
     let empty_headers = HeaderMap::new();
     let dispatch_res = dispatch_with_retry(
@@ -324,6 +330,8 @@ pub async fn handle_responses(
                 request_id: request_id.clone(),
                 started_at,
                 affinity_target: target_for_affinity,
+                estimated_input_tokens,
+                unestimable_input: unestimable_for_budget,
             },
             Protocol::Responses,
             extractor,
@@ -391,7 +399,7 @@ pub async fn handle_responses(
     }
 
     let ttft_ms = Some(started_at.elapsed().as_millis() as u64);
-    let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, usage);
+    let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, Protocol::Responses, usage);
     let baseline_flagship_cost_usd =
         TelemetryHub::compute_flagship_baseline_cost(&state.config, Protocol::Responses, usage);
 
@@ -747,12 +755,7 @@ fn record_responses_json_metadata(
         }
     }
     if let Some(u) = root.get("usage") {
-        if let Some(i) = u.get("input_tokens").and_then(|v| v.as_u64()) {
-            usage.input_tokens = Some(i);
-        }
-        if let Some(o) = u.get("output_tokens").and_then(|v| v.as_u64()) {
-            usage.output_tokens = Some(o);
-        }
+        crate::api::common::parse_responses_usage_object(u, usage);
     }
 }
 

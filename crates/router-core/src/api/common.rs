@@ -15,7 +15,7 @@ use crate::api::AppState;
 use crate::config::Protocol;
 use crate::routing::{ResolvedCandidate, RoutePlan};
 use crate::telemetry::{
-    compute_cost_usd, now_unix_ms, CostStatus, RequestTelemetry, TelemetryHub, UsageStats,
+    compute_usage_cost_usd, now_unix_ms, CostStatus, RequestTelemetry, TelemetryHub, UsageStats,
 };
 use crate::upstream::client::UpstreamCallError;
 use crate::upstream::sse::SseFrame;
@@ -27,12 +27,18 @@ pub const MAX_JSON_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 /// Keep classification inside the request's existing concurrency permit.
 pub async fn select_runtime_route(
     state: &AppState,
+    request_id: &str,
     req: &crate::routing::RouteRequest,
     requested_model: &str,
     inbound: crate::routing::PreviewInbound,
 ) -> Result<(RoutePlan, Protocol), crate::routing::RouteError> {
     use crate::routing::selector;
     use crate::routing::PreviewInbound;
+    // Keep TelemetryHub's bandit config synced with the active request snapshot so
+    // Off mode never writes disk and mode toggles take effect immediately.
+    state
+        .telemetry
+        .set_bandit_config(state.config.routing.bandit.clone());
     let mode = *state.mode_override.read().expect("mode lock poisoned");
     let protocols: &[_] = match inbound {
         PreviewInbound::Responses => &[Protocol::Responses],
@@ -57,6 +63,20 @@ pub async fn select_runtime_route(
         if let Some(pinned) =
             selector::select_auto_continuation(&state.config, &state.affinity, req, protocols)?
         {
+            if target == "auto"
+                && state.config.routing.bandit.mode != crate::routing::bandit::BanditMode::Off
+            {
+                let emb = state
+                    .telemetry
+                    .semantic()
+                    .embed(&req.difficulty.latest_user_text);
+                let _ = state.telemetry.bandit().observe_incoming_request(
+                    request_id,
+                    req,
+                    emb,
+                    &state.config.routing.bandit,
+                );
+            }
             return Ok(pinned);
         }
         if target != "auto"
@@ -120,50 +140,32 @@ pub async fn select_runtime_route(
         };
         return finish_hybrid(&state.config, group, protocols, &prepared, remote);
     }
-    // Keep TelemetryHub's bandit reward weights synced with the live config and
-    // run implicit quality-signal detection on incoming requests.
-    state
-        .telemetry
-        .set_bandit_config(state.config.routing.bandit.clone());
     if state.config.routing.bandit.mode != crate::routing::bandit::BanditMode::Off {
         let emb = state
             .telemetry
             .semantic()
             .embed(&req.difficulty.latest_user_text);
-        let _ = state.telemetry.bandit().observe_incoming_request(req, emb);
+        let _ = state.telemetry.bandit().observe_incoming_request(
+            request_id,
+            req,
+            emb,
+            &state.config.routing.bandit,
+        );
     }
-    let health = Some(state.telemetry.health().as_ref());
-    let bandit = Some(state.telemetry.bandit().as_ref());
-    match inbound {
-        PreviewInbound::Responses => selector::select_route_plan_for_model_with_runtime(
-            &state.config,
-            &state.affinity,
-            req,
-            mode,
-            requested_model,
-            health,
-            bandit,
-        )
-        .map(|plan| (plan, Protocol::Responses)),
-        PreviewInbound::Chat => selector::select_chat_route_for_model_with_runtime(
-            &state.config,
-            &state.affinity,
-            req,
-            mode,
-            requested_model,
-            health,
-            bandit,
-        ),
-        PreviewInbound::Messages => selector::select_messages_route_for_model_with_runtime(
-            &state.config,
-            &state.affinity,
-            req,
-            mode,
-            requested_model,
-            health,
-            bandit,
-        ),
-    }
+    let ctx = selector::RuntimeRoutingContext {
+        health: Some(state.telemetry.health().as_ref()),
+        bandit: Some(state.telemetry.bandit().as_ref()),
+        request_id: Some(request_id),
+    };
+    selector::select_for_inbound_with_context(
+        &state.config,
+        &state.affinity,
+        req,
+        mode,
+        requested_model,
+        inbound,
+        ctx,
+    )
 }
 
 pub async fn read_bounded_request_body(
@@ -281,25 +283,127 @@ fn walk_for_estimate(val: &Value, bytes: &mut u64, images: &mut u64, unestimable
     }
 }
 
+/// Conservative UTF-8 byte-to-token conversion (~3 bytes per token, keeping CJK
+/// near 1 token/char and consistent with `estimate_json_tokens`).
+pub fn estimate_bytes_tokens(bytes: u64) -> u64 {
+    if bytes == 0 {
+        0
+    } else {
+        bytes.div_ceil(3).max(1)
+    }
+}
+
+/// Tracks raw Anthropic Messages usage fields across `message_start` / `message_delta`
+/// (or a single non-streaming JSON `usage` object) without double-counting cached tokens.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AnthropicUsageAccumulator {
+    pub uncached_input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub cache_read_input_tokens: Option<u64>,
+    pub cache_creation_input_tokens: Option<u64>,
+}
+
+impl AnthropicUsageAccumulator {
+    pub fn observe(&mut self, u: &Value, accept_output: bool) {
+        if let Some(i) = u.get("input_tokens").and_then(Value::as_u64) {
+            self.uncached_input_tokens = Some(i);
+        }
+        if accept_output {
+            if let Some(o) = u.get("output_tokens").and_then(Value::as_u64) {
+                self.output_tokens = Some(o);
+            }
+        }
+        if let Some(cr) = u.get("cache_read_input_tokens").and_then(Value::as_u64) {
+            self.cache_read_input_tokens = Some(cr);
+        }
+        if let Some(cw) = u.get("cache_creation_input_tokens").and_then(Value::as_u64) {
+            self.cache_creation_input_tokens = Some(cw);
+        }
+    }
+
+    /// Converts raw Anthropic counts into normalized `UsageStats` where `input_tokens`
+    /// is total prompt size (`uncached + cache_read + cache_creation`).
+    pub fn finish(&self) -> UsageStats {
+        let cache_read = self.cache_read_input_tokens.filter(|&v| v > 0);
+        let cache_creation = self.cache_creation_input_tokens.filter(|&v| v > 0);
+        let input_tokens = if self.uncached_input_tokens.is_some()
+            || cache_read.is_some()
+            || cache_creation.is_some()
+        {
+            Some(
+                self.uncached_input_tokens
+                    .unwrap_or(0)
+                    .saturating_add(cache_read.unwrap_or(0))
+                    .saturating_add(cache_creation.unwrap_or(0)),
+            )
+        } else {
+            None
+        };
+        UsageStats {
+            input_tokens,
+            output_tokens: self.output_tokens,
+            cache_read_input_tokens: cache_read,
+            cache_creation_input_tokens: cache_creation,
+        }
+    }
+}
+
+/// Extracts OpenAI Responses / Chat Completions usage fields including prompt cache hits.
+/// OpenAI's `input_tokens` / `prompt_tokens` already includes `cached_tokens`.
+pub fn parse_responses_usage_object(u: &Value, usage: &mut UsageStats) {
+    if let Some(i) = u
+        .get("input_tokens")
+        .or_else(|| u.get("prompt_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.input_tokens = Some(i);
+    }
+    if let Some(o) = u
+        .get("output_tokens")
+        .or_else(|| u.get("completion_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.output_tokens = Some(o);
+    }
+    if let Some(cr) = u
+        .get("input_tokens_details")
+        .and_then(|d| d.get("cached_tokens"))
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            u.get("prompt_tokens_details")
+                .and_then(|d| d.get("cached_tokens"))
+                .and_then(Value::as_u64)
+        })
+        .or_else(|| u.get("cached_tokens").and_then(Value::as_u64))
+        .or_else(|| u.get("prompt_cache_hit_tokens").and_then(Value::as_u64))
+        .filter(|&v| v > 0)
+    {
+        usage.cache_read_input_tokens = Some(cr);
+    }
+    if let Some(cw) = u
+        .get("cache_creation_input_tokens")
+        .or_else(|| u.get("prompt_cache_write_tokens"))
+        .and_then(Value::as_u64)
+        .filter(|&v| v > 0)
+    {
+        usage.cache_creation_input_tokens = Some(cw);
+    }
+}
+
 pub fn build_cost_summary(
     candidate: &ResolvedCandidate,
+    protocol: Protocol,
     usage: UsageStats,
 ) -> (Option<f64>, CostStatus) {
-    match (
-        candidate.input_price_per_million_usd,
-        candidate.output_price_per_million_usd,
-    ) {
-        (Some(in_p), Some(out_p)) => {
-            if let (Some(u_in), Some(u_out)) = (usage.input_tokens, usage.output_tokens) {
-                (
-                    Some(compute_cost_usd(u_in, u_out, in_p, out_p)),
-                    CostStatus::Reconciled,
-                )
+    match candidate.pricing() {
+        Some(pricing) => {
+            if let Some(cost) = compute_usage_cost_usd(usage, protocol, pricing) {
+                (Some(cost), CostStatus::Reconciled)
             } else {
                 (None, CostStatus::UnknownUsage)
             }
         }
-        _ => {
+        None => {
             if usage.is_complete() {
                 (None, CostStatus::NoPricing)
             } else {
@@ -307,6 +411,85 @@ pub fn build_cost_summary(
             }
         }
     }
+}
+
+/// Resolves final usage, cost, and `CostStatus` for a finished SSE stream.
+///
+/// When the upstream stream completes (`Completed` / `Incomplete`) without
+/// reporting complete usage (or leaves placeholder `0` counts), falls back to
+/// local byte-based estimation and marks priced requests as
+/// `CostStatus::EstimatedOnly` so token/savings dashboards and Bandit cost
+/// rewards remain populated without conflating estimates with reconciled billing.
+pub(crate) fn resolve_stream_usage_and_cost(
+    candidate: &ResolvedCandidate,
+    protocol: Protocol,
+    raw_usage: UsageStats,
+    end_allows_estimate: bool,
+    estimated_input_tokens: u64,
+    unestimable_input: bool,
+    output_bytes: u64,
+) -> (UsageStats, Option<f64>, CostStatus) {
+    let reported_input = raw_usage.input_tokens.filter(|&v| v > 0);
+    let reported_output = raw_usage
+        .output_tokens
+        .filter(|&v| v > 0 || output_bytes == 0);
+    let cache_read = raw_usage.cache_read_input_tokens.filter(|&v| v > 0);
+    let cache_creation = raw_usage.cache_creation_input_tokens.filter(|&v| v > 0);
+
+    if let (Some(u_in), Some(u_out)) = (reported_input, reported_output) {
+        let usage = UsageStats {
+            input_tokens: Some(u_in),
+            output_tokens: Some(u_out),
+            cache_read_input_tokens: cache_read,
+            cache_creation_input_tokens: cache_creation,
+        };
+        let (actual_cost_usd, cost_status) = build_cost_summary(candidate, protocol, usage);
+        return (usage, actual_cost_usd, cost_status);
+    }
+
+    if !end_allows_estimate {
+        let (actual_cost_usd, cost_status) = build_cost_summary(candidate, protocol, raw_usage);
+        return (raw_usage, actual_cost_usd, cost_status);
+    }
+
+    let (input_tokens, used_input_est) = match reported_input {
+        Some(v) => (Some(v), false),
+        None if !unestimable_input => (Some(estimated_input_tokens.max(1)), true),
+        None => (None, false),
+    };
+    let (output_tokens, used_output_est) = match reported_output {
+        Some(v) => (Some(v), false),
+        None => (Some(estimate_bytes_tokens(output_bytes)), true),
+    };
+    let usage = UsageStats {
+        input_tokens,
+        output_tokens,
+        cache_read_input_tokens: if used_input_est { None } else { cache_read },
+        cache_creation_input_tokens: if used_input_est { None } else { cache_creation },
+    };
+    let used_estimate = used_input_est || used_output_est;
+
+    let (actual_cost_usd, cost_status) = match candidate.pricing() {
+        Some(pricing) => match compute_usage_cost_usd(usage, protocol, pricing) {
+            Some(cost) => (
+                Some(cost),
+                if used_estimate {
+                    CostStatus::EstimatedOnly
+                } else {
+                    CostStatus::Reconciled
+                },
+            ),
+            None => (None, CostStatus::UnknownUsage),
+        },
+        None => {
+            if usage.is_complete() {
+                (None, CostStatus::NoPricing)
+            } else {
+                (None, CostStatus::UnknownUsage)
+            }
+        }
+    };
+    (usage, actual_cost_usd, cost_status)
 }
 
 /// Maps a non-2xx upstream status onto a gateway error.
@@ -651,6 +834,8 @@ pub struct StreamRelayContext {
     pub request_id: String,
     pub started_at: Instant,
     pub affinity_target: crate::affinity::AffinityTarget,
+    pub estimated_input_tokens: u64,
+    pub unestimable_input: bool,
 }
 
 pub fn spawn_sse_relay<E: SseMetadataExtractor>(
@@ -670,6 +855,8 @@ pub fn spawn_sse_relay<E: SseMetadataExtractor>(
         request_id,
         started_at,
         affinity_target: target,
+        estimated_input_tokens,
+        unestimable_input,
     } = ctx;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(16);
     let idle_timeout = state.upstream.stream_idle_timeout;
@@ -677,7 +864,7 @@ pub fn spawn_sse_relay<E: SseMetadataExtractor>(
 
     tokio::spawn(async move {
         let _permit = permit;
-        let (mut end, first_byte_at) = forward_sse(
+        let outcome = forward_sse(
             resp,
             protocol,
             &tx,
@@ -695,6 +882,8 @@ pub fn spawn_sse_relay<E: SseMetadataExtractor>(
             },
         )
         .await;
+        let mut end = outcome.end;
+        let first_byte_at = outcome.first_byte_at;
         if !end.forward_event()
             && end != End::ClientDisconnected
             && tx.send(Ok(stream_error(protocol, end))).await.is_err()
@@ -702,8 +891,16 @@ pub fn spawn_sse_relay<E: SseMetadataExtractor>(
             end = End::ClientDisconnected;
         }
 
-        let usage = extractor.finish_usage();
-        let (actual_cost_usd, cost_status) = build_cost_summary(&candidate, usage);
+        let raw_usage = extractor.finish_usage();
+        let (usage, actual_cost_usd, cost_status) = resolve_stream_usage_and_cost(
+            &candidate,
+            protocol,
+            raw_usage,
+            end.allows_usage_estimate(),
+            estimated_input_tokens,
+            unestimable_input,
+            outcome.output_bytes,
+        );
         let baseline_flagship_cost_usd =
             TelemetryHub::compute_flagship_baseline_cost(&state.config, protocol, usage);
 
@@ -902,5 +1099,192 @@ mod tests {
             Some(ReasoningEffort::Xhigh),
         );
         assert_eq!(msg["output_config"]["effort"], "xhigh");
+    }
+
+    #[test]
+    fn resolve_stream_usage_and_cost_falls_back_to_estimated_only_when_missing() {
+        use crate::telemetry::compute_cost_usd;
+        let priced = ResolvedCandidate {
+            provider: "p".into(),
+            model_id: "m".into(),
+            tier: crate::config::Tier::Flash,
+            reasoning_effort: None,
+            estimated_cost_usd: Some(0.01),
+            input_price_per_million_usd: Some(1.0),
+            output_price_per_million_usd: Some(2.0),
+            cache_read_price_per_million_usd: None,
+            cache_write_price_per_million_usd: None,
+        };
+        let unpriced = ResolvedCandidate {
+            input_price_per_million_usd: None,
+            output_price_per_million_usd: None,
+            ..priced.clone()
+        };
+
+        // 1) Complete upstream usage -> Reconciled, exact values preserved.
+        let (u, cost, st) = resolve_stream_usage_and_cost(
+            &priced,
+            Protocol::Responses,
+            UsageStats {
+                input_tokens: Some(100),
+                output_tokens: Some(50),
+                ..Default::default()
+            },
+            true,
+            999,
+            false,
+            999,
+        );
+        assert_eq!(u.input_tokens, Some(100));
+        assert_eq!(u.output_tokens, Some(50));
+        assert_eq!(st, CostStatus::Reconciled);
+        assert_eq!(cost, Some(compute_cost_usd(100, 50, 1.0, 2.0)));
+
+        // 2) Missing usage on completed stream -> local fallback + EstimatedOnly.
+        let (u, cost, st) = resolve_stream_usage_and_cost(
+            &priced,
+            Protocol::Responses,
+            UsageStats::default(),
+            true,
+            120,
+            false,
+            36,
+        );
+        assert_eq!(u.input_tokens, Some(120));
+        assert_eq!(u.output_tokens, Some(12)); // 36 bytes / 3
+        assert_eq!(st, CostStatus::EstimatedOnly);
+        assert_eq!(cost, Some(compute_cost_usd(120, 12, 1.0, 2.0)));
+
+        // 3) Partial usage (upstream gave input_tokens, omitted output_tokens) -> hybrid EstimatedOnly.
+        let (u, cost, st) = resolve_stream_usage_and_cost(
+            &priced,
+            Protocol::Responses,
+            UsageStats {
+                input_tokens: Some(80),
+                output_tokens: Some(0), // placeholder zero while bytes were streamed
+                ..Default::default()
+            },
+            true,
+            120,
+            false,
+            30,
+        );
+        assert_eq!(u.input_tokens, Some(80));
+        assert_eq!(u.output_tokens, Some(10));
+        assert_eq!(st, CostStatus::EstimatedOnly);
+        assert_eq!(cost, Some(compute_cost_usd(80, 10, 1.0, 2.0)));
+
+        // 4) Unpriced model with missing usage -> estimated tokens populated, status NoPricing.
+        let (u, cost, st) = resolve_stream_usage_and_cost(
+            &unpriced,
+            Protocol::Responses,
+            UsageStats::default(),
+            true,
+            120,
+            false,
+            30,
+        );
+        assert_eq!(u.input_tokens, Some(120));
+        assert_eq!(u.output_tokens, Some(10));
+        assert_eq!(st, CostStatus::NoPricing);
+        assert_eq!(cost, None);
+
+        // 5) Abnormal stream termination (cancelled/error) -> never fabricate usage.
+        let (u, cost, st) = resolve_stream_usage_and_cost(
+            &priced,
+            Protocol::Responses,
+            UsageStats::default(),
+            false,
+            120,
+            false,
+            36,
+        );
+        assert_eq!(u, UsageStats::default());
+        assert_eq!(cost, None);
+        assert_eq!(st, CostStatus::UnknownUsage);
+
+        // 6) Unestimable binary input + missing upstream input -> keeps UnknownUsage.
+        let (u, cost, st) = resolve_stream_usage_and_cost(
+            &priced,
+            Protocol::Responses,
+            UsageStats::default(),
+            true,
+            120,
+            true,
+            36,
+        );
+        assert_eq!(u.input_tokens, None);
+        assert_eq!(u.output_tokens, Some(12));
+        assert_eq!(cost, None);
+        assert_eq!(st, CostStatus::UnknownUsage);
+    }
+
+    #[test]
+    fn prompt_cache_parsers_and_cost_accounting_match_anthropic_and_openai_semantics() {
+        // Anthropic: input_tokens is uncached only; cache read 0.1x, cache write 1.25x.
+        let mut acc = AnthropicUsageAccumulator::default();
+        acc.observe(
+            &json!({
+                "input_tokens": 100,
+                "cache_read_input_tokens": 100_000,
+                "cache_creation_input_tokens": 2_000,
+                "output_tokens": 1
+            }),
+            false,
+        );
+        acc.observe(&json!({ "output_tokens": 500 }), true);
+        let usage = acc.finish();
+        assert_eq!(usage.input_tokens, Some(102_100));
+        assert_eq!(usage.uncached_input_tokens(), Some(100));
+        assert_eq!(usage.cache_read_input_tokens, Some(100_000));
+        assert_eq!(usage.cache_creation_input_tokens, Some(2_000));
+        assert_eq!(usage.output_tokens, Some(500));
+
+        let claude = ResolvedCandidate {
+            provider: "anthropic".into(),
+            model_id: "claude-sonnet".into(),
+            tier: crate::config::Tier::Flagship,
+            reasoning_effort: None,
+            estimated_cost_usd: None,
+            input_price_per_million_usd: Some(3.0),
+            output_price_per_million_usd: Some(15.0),
+            cache_read_price_per_million_usd: None,
+            cache_write_price_per_million_usd: None,
+        };
+        let (cost, status) = build_cost_summary(&claude, Protocol::Messages, usage);
+        // 100*3 + 100_000*0.30 + 2_000*3.75 + 500*15 = 300 + 30_000 + 7_500 + 7_500 = 45_300 / 1e6 = 0.0453
+        assert_eq!(status, CostStatus::Reconciled);
+        assert!((cost.unwrap() - 0.0453).abs() < 1e-12, "cost={cost:?}");
+
+        // OpenAI Responses: input_tokens already includes input_tokens_details.cached_tokens.
+        let mut oa_usage = UsageStats::default();
+        parse_responses_usage_object(
+            &json!({
+                "input_tokens": 100_000,
+                "input_tokens_details": { "cached_tokens": 80_000 },
+                "output_tokens": 1_000
+            }),
+            &mut oa_usage,
+        );
+        assert_eq!(oa_usage.input_tokens, Some(100_000));
+        assert_eq!(oa_usage.uncached_input_tokens(), Some(20_000));
+        assert_eq!(oa_usage.cache_read_input_tokens, Some(80_000));
+        assert_eq!(oa_usage.output_tokens, Some(1_000));
+
+        let gpt5 = ResolvedCandidate {
+            provider: "openai".into(),
+            model_id: "gpt-5".into(),
+            tier: crate::config::Tier::Flagship,
+            reasoning_effort: None,
+            estimated_cost_usd: None,
+            input_price_per_million_usd: Some(1.25),
+            output_price_per_million_usd: Some(10.0),
+            cache_read_price_per_million_usd: Some(0.125),
+            cache_write_price_per_million_usd: None,
+        };
+        let (oa_cost, oa_status) = build_cost_summary(&gpt5, Protocol::Responses, oa_usage);
+        // 20_000*1.25 + 80_000*0.125 + 1_000*10 = 25_000 + 10_000 + 10_000 = 45_000 / 1e6 = 0.045
+        assert_eq!(oa_status, CostStatus::Reconciled);
+        assert!((oa_cost.unwrap() - 0.045).abs() < 1e-12, "cost={oa_cost:?}");
     }
 }
