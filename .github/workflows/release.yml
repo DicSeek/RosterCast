@@ -33,6 +33,7 @@ jobs:
           - platform: macos-latest
             target: x86_64-apple-darwin
             bundles: "dmg"
+            tauri_extra_args: "--no-default-features --features custom-protocol"
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 60
 
@@ -65,7 +66,7 @@ jobs:
 
       - name: Build Tauri bundles
         working-directory: apps/router-desktop
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} ${{ matrix.tauri_extra_args }}
 
       - name: Upload Release Assets
         shell: bash

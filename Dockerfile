@@ -14,9 +14,10 @@ RUN mkdir -p apps/router-desktop/src-tauri/src \
     && printf 'pub fn _stub() {}\n' > apps/router-desktop/src-tauri/src/lib.rs \
     && printf 'fn main() {}\n' > apps/router-desktop/src-tauri/src/main.rs
 
-ENV RUSTFLAGS="-C target-feature=+crt-static"
-RUN cargo build --release --locked -p router-cli \
-    && strip target/release/model-router-cli
+RUN TARGET=$(rustc -vV | awk '/^host:/ {print $2}') \
+    && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p router-cli --target "$TARGET" \
+    && strip "target/$TARGET/release/model-router-cli" \
+    && cp "target/$TARGET/release/model-router-cli" /tmp/model-router-cli
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates \
@@ -25,7 +26,7 @@ RUN apk add --no-cache ca-certificates \
     && mkdir -p /config /data \
     && chown -R rostercast:rostercast /config /data
 
-COPY --from=builder /src/target/release/model-router-cli /usr/local/bin/model-router-cli
+COPY --from=builder /tmp/model-router-cli /usr/local/bin/model-router-cli
 
 USER rostercast:rostercast
 WORKDIR /data
