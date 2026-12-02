@@ -1,0 +1,16 @@
+.git
+.github
+.claude
+.mcp-trash
+target
+docs
+eval
+tools
+apps/router-desktop/node_modules
+apps/router-desktop/dist
+apps/router-desktop/src
+apps/router-desktop/src-tauri/target
+apps/router-desktop/src-tauri/icons
+*.log
+config.toml
+.env

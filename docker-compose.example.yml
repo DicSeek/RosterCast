@@ -1,0 +1,41 @@
+# Example Docker Compose deployment for RosterCast headless gateway (`model-router-cli`).
+#
+# Quick start:
+#   1. cp config.example.toml config.toml   # edit your providers/models
+#   2. Generate a strong local token (>= 24 chars):
+#        export ROUTER_LOCAL_TOKEN="$(openssl rand -hex 24)"
+#        export OPENAI_API_KEY="sk-..."
+#        export ANTHROPIC_API_KEY="sk-ant-..."
+#   3. docker compose -f docker-compose.example.yml up -d
+#   4. docker compose -f docker-compose.example.yml exec rostercast \
+#        model-router-cli connect --config /config/config.toml
+
+services:
+  rostercast:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Or pull the prebuilt multi-arch image from GHCR:
+    # image: ghcr.io/dicseek/rostercast:latest
+    container_name: rostercast
+    restart: unless-stopped
+    ports:
+      # Bind only to host loopback so the gateway is never exposed to the public internet.
+      - "127.0.0.1:8787:8787"
+    environment:
+      ROUTER_CONFIG: /config/config.toml
+      ROUTER_DATA_DIR: /data
+      ROUTER_LISTEN: 0.0.0.0:8787
+      ROUTER_ALLOW_NON_LOOPBACK: "true"
+      ROUTER_WATCH: "true"
+      # Strong local token (>= 24 chars, required when binding 0.0.0.0 inside the container)
+      ROUTER_LOCAL_TOKEN: ${ROUTER_LOCAL_TOKEN:?set ROUTER_LOCAL_TOKEN (>= 24 chars)}
+      # Upstream provider API keys referenced by config.toml
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./config.toml:/config/config.toml:ro
+      - rostercast_data:/data
+
+volumes:
+  rostercast_data:

@@ -60,3 +60,38 @@ jobs:
 
       - name: Offline routing eval
         run: cargo run -p router-core --example offline_eval --locked
+
+  verify-cli-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install musl toolchain
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Install Rust stable + musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Rust clippy (core + cli)
+        run: cargo clippy -p router-core -p router-cli --locked --all-targets -- -D warnings
+
+      - name: Rust tests (core + cli)
+        run: cargo test -p router-core -p router-cli --locked --all-targets
+
+      - name: Build static Linux musl CLI binary
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: |
+          cargo build --release --locked -p router-cli --target x86_64-unknown-linux-musl
+          file target/x86_64-unknown-linux-musl/release/model-router-cli
+          ./target/x86_64-unknown-linux-musl/release/model-router-cli --version
