@@ -19,7 +19,7 @@ export function ClassifierPanel({ value, models, strictBudget, onChange }: {
         onChange={(event) => onChange(event.target.checked ? {
           enabled: true, model: { provider: "", id: "" },
           timeout_ms: 3000, max_input_chars: 2000, on_error: "fallback_to_rules_or_default",
-          include_member_responsibilities: true,
+          include_member_responsibilities: true, recent_history_turns: 0, max_history_chars: 400,
         } : null)} />
       拿不准时让小模型帮忙分拣（可选，默认关闭）
     </label>
@@ -27,7 +27,9 @@ export function ClassifierPanel({ value, models, strictBudget, onChange }: {
     {enabled && value && <>
       <div role="note" aria-label="分类器隐私与计费提示" className="rounded-xl border border-amber-500/20 bg-amber-500/8 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
         <span className="font-medium">提醒：</span>
-        只会把你当前这一句话（最多 {value.max_input_chars} 字）发给选中的小模型，不会发历史对话或密钥；每次帮忙分拣会多算一次小模型费用，失败不重试。
+        {(value.recent_history_turns ?? 0) > 0
+          ? <>会把你当前这一句话（最多 {value.max_input_chars} 字）及最近 {value.recent_history_turns} 轮用户历史（合计最多 {value.max_history_chars ?? 400} 字）发给选中的小模型，不会发密钥或工具内容；每次帮忙分拣会多算一次小模型费用，失败不重试。</>
+          : <>只会把你当前这一句话（最多 {value.max_input_chars} 字）发给选中的小模型，不会发历史对话或密钥；每次帮忙分拣会多算一次小模型费用，失败不重试。</>}
         {strictBudget != null && <span className="ml-1">已设预算上限（${strictBudget}），超预算会自动跳过。</span>}
       </div>
       <div className="grid gap-3 text-xs sm:grid-cols-2">
@@ -50,6 +52,18 @@ export function ClassifierPanel({ value, models, strictBudget, onChange }: {
         <label className="space-y-1"><span className="text-stone-500 dark:text-stone-400">最多发多少字给它看（默认 2000）</span>
           <input aria-label="分类器最大发送字符数" type="number" min={200} max={8000} step={1} className={inputClass} value={Number.isNaN(value.max_input_chars) ? "" : value.max_input_chars} onChange={(event) => patch({ max_input_chars: event.target.valueAsNumber })} />
         </label>
+        <label className="space-y-1"><span className="text-stone-500 dark:text-stone-400">附带最近几轮用户历史（默认 0，不发历史）</span>
+          <select aria-label="分类器历史轮数" className={inputClass} value={value.recent_history_turns ?? 0} onChange={(event) => patch({ recent_history_turns: Number(event.target.value) })}>
+            <option value={0}>0 轮（仅发当前句，隐私最严）</option>
+            <option value={1}>1 轮（适合指代/续写）</option>
+            <option value={2}>2 轮（推荐：兼顾话题切换）</option>
+            <option value={3}>3 轮</option>
+            <option value={4}>4 轮</option>
+          </select>
+        </label>
+        {(value.recent_history_turns ?? 0) > 0 && <label className="space-y-1"><span className="text-stone-500 dark:text-stone-400">历史合计最多字数（默认 400）</span>
+          <input aria-label="分类器历史最大字符数" type="number" min={100} max={2000} step={50} className={inputClass} value={Number.isNaN(value.max_history_chars ?? 400) ? "" : (value.max_history_chars ?? 400)} onChange={(event) => patch({ max_history_chars: event.target.valueAsNumber })} />
+        </label>}
         <label className="flex items-center gap-2 self-end pb-1.5 text-stone-600 dark:text-stone-300"><input aria-label="发送成员职责与规则名" type="checkbox" checked={value.include_member_responsibilities} onChange={(event) => patch({ include_member_responsibilities: event.target.checked })} />把各模型的分工说明也告诉它</label>
       </div>
     </>}

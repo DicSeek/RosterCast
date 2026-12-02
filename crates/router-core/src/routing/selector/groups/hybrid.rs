@@ -128,6 +128,67 @@ pub(crate) fn hybrid_gate(
     }
 }
 
+pub(crate) fn finish_hybrid_semantic(
+    config: &Config,
+    group: &RouteGroup,
+    protocols: &[Protocol],
+    prepared: &PreparedHybrid,
+    hit: &crate::routing::semantic::SemanticMatch,
+) -> Result<(RoutePlan, Protocol), RouteError> {
+    use crate::routing::semantic::SemanticMatchSource;
+    let (layer, reason, rule, matched_role) = match &hit.source {
+        SemanticMatchSource::Memory { .. } => (
+            "semantic_memory",
+            "semantic_memory_hit",
+            "semantic_memory",
+            None,
+        ),
+        SemanticMatchSource::RolePrototype { role_id } => (
+            "semantic_role",
+            "semantic_role_matched",
+            role_id.as_str(),
+            Some(role_id.clone()),
+        ),
+    };
+    let mut audit = RoutingAudit {
+        decision_layer: Some(layer.into()),
+        decision_reason: Some(reason.into()),
+        matched_role,
+        classifier_invoked: Some(false),
+        used_fallback: Some(false),
+        ..Default::default()
+    };
+    let result = build_selection(
+        config,
+        group,
+        protocols,
+        &prepared.req,
+        SelectionRequest {
+            member: &hit.target,
+            fallbacks: &group.default_fallbacks,
+            rule: Some(rule),
+            reason: layer,
+            reserved_cost: 0.0,
+            already_fallback: false,
+        },
+    );
+    audit.routing_duration_us =
+        Some(prepared.started.elapsed().as_micros().min(u64::MAX as u128) as u64);
+    match result {
+        Ok((mut plan, protocol)) => {
+            if plan.reason_code.ends_with(":fallback") {
+                audit.used_fallback = Some(true);
+            }
+            plan.audit = audit;
+            Ok((plan, protocol))
+        }
+        Err(mut error) => {
+            error.audit = Box::new(audit);
+            Err(error)
+        }
+    }
+}
+
 pub(crate) fn finish_hybrid(
     config: &Config,
     group: &RouteGroup,

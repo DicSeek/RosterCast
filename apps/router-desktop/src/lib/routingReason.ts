@@ -20,6 +20,8 @@ const HYBRID_LABELS: Record<string, string> = {
   pending_remote_classifier: "本地未决，真实请求将询问分类器",
   hard_rule_matched: "命中用户硬规则",
   local_role_selected: "按本地职责证据选定成员",
+  semantic_memory_hit: "命中本地语义反馈记忆库",
+  semantic_role_matched: "按本地语义原型选定成员",
   unrecognized_default: "未识别，使用默认",
   classifier_selected: "远程分类器选定成员",
   classifier_undecided: "远程分类器主动弃权，遵循未命中策略",
@@ -61,7 +63,7 @@ export function decisionLabel(code: string | null | undefined): string {
 }
 
 export function decisionLayerLabel(layer: string | null | undefined): string {
-  return ({ protection: "资格与状态保护", hard_rule: "用户硬规则", local_role: "本地职责判断", remote_classifier: "远程分类裁决", no_match: "未命中策略" } as Record<string, string>)[layer ?? ""] ?? layer ?? "传统规则 / 基础路由";
+  return ({ protection: "资格与状态保护", hard_rule: "用户硬规则", local_role: "本地职责判断", semantic_memory: "本地语义记忆库", semantic_role: "本地语义原型", remote_classifier: "远程分类裁决", no_match: "未命中策略" } as Record<string, string>)[layer ?? ""] ?? layer ?? "传统规则 / 基础路由";
 }
 
 export function routingReasonLabel(reasonCode: string): string {

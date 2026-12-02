@@ -238,6 +238,8 @@ async fn hybrid_draft_preserves_classifier_consent_and_fallback_switch() {
         max_input_chars: 1200,
         on_error: ClassifierFallback::Reject,
         include_member_responsibilities: false,
+        recent_history_turns: 2,
+        max_history_chars: 500,
     });
     req.current_group.classifier = classifier.clone();
     req.current_group.allow_member_fallback = true;

@@ -178,3 +178,173 @@ pub async fn get_mock_demo_status(
 ) -> Result<MockDemoStatus, String> {
     Ok(state.mock_server.status().await)
 }
+
+#[tauri::command]
+pub async fn record_semantic_feedback(
+    state: State<'_, DesktopState>,
+    route_group: String,
+    prompt_text: String,
+    target: router_core::config::RouteMember,
+) -> Result<router_core::routing::semantic::SemanticMemorySummary, String> {
+    state
+        .controller
+        .telemetry()
+        .semantic()
+        .record_feedback(&route_group, &prompt_text, target)
+}
+
+#[tauri::command]
+pub async fn list_semantic_feedback(
+    state: State<'_, DesktopState>,
+) -> Result<Vec<router_core::routing::semantic::SemanticMemorySummary>, String> {
+    Ok(state.controller.telemetry().semantic().list_entries())
+}
+
+#[tauri::command]
+pub async fn delete_semantic_feedback(
+    state: State<'_, DesktopState>,
+    id: String,
+) -> Result<bool, String> {
+    state.controller.telemetry().semantic().delete_entry(&id)
+}
+
+#[tauri::command]
+pub async fn get_bandit_stats(
+    state: State<'_, DesktopState>,
+) -> Result<router_core::routing::bandit::BanditStatsSnapshot, String> {
+    Ok(state.controller.telemetry().bandit().stats())
+}
+
+#[tauri::command]
+pub async fn reset_bandit_state(
+    state: State<'_, DesktopState>,
+) -> Result<router_core::routing::bandit::BanditStatsSnapshot, String> {
+    state.controller.telemetry().bandit().reset()?;
+    Ok(state.controller.telemetry().bandit().stats())
+}
+
+pub(crate) fn default_onnx_model_dir() -> std::path::PathBuf {
+    crate::storage::app_data_dir()
+        .join("models")
+        .join("multilingual-e5-small")
+}
+
+#[tauri::command]
+pub async fn get_semantic_engine_status(
+    state: State<'_, DesktopState>,
+) -> Result<router_core::routing::semantic::SemanticEngineStatus, String> {
+    Ok(state.controller.telemetry().semantic().status())
+}
+
+async fn download_file_atomic(
+    client: &reqwest::Client,
+    url: &str,
+    dest: &std::path::Path,
+) -> Result<(), String> {
+    use std::io::Write;
+    use tokio_stream::StreamExt;
+
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建模型目录失败: {e}"))?;
+    }
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("下载请求失败: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("模型下载返回状态码 {}", resp.status()));
+    }
+    let tmp = dest.with_extension("download.tmp");
+    let mut file = std::fs::File::create(&tmp).map_err(|e| format!("创建临时模型文件失败: {e}"))?;
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| format!("读取下载流失败: {e}"))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("写入模型文件失败: {e}"))?;
+    }
+    file.flush().map_err(|e| format!("刷新模型文件失败: {e}"))?;
+    drop(file);
+    std::fs::rename(&tmp, dest).or_else(|_| {
+        let _ = std::fs::remove_file(dest);
+        std::fs::rename(&tmp, dest).map_err(|e| format!("落盘模型文件失败: {e}"))
+    })
+}
+
+#[tauri::command]
+pub async fn download_default_onnx_model(
+    state: State<'_, DesktopState>,
+    use_mirror: bool,
+) -> Result<router_core::routing::semantic::SemanticEngineStatus, String> {
+    let base = if use_mirror {
+        "https://hf-mirror.com/Xenova/multilingual-e5-small/resolve/main"
+    } else {
+        "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main"
+    };
+    let dir = default_onnx_model_dir();
+    let model_path = dir.join("model.onnx");
+    let tokenizer_path = dir.join("tokenizer.json");
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+
+    if !tokenizer_path.exists() {
+        download_file_atomic(&client, &format!("{base}/tokenizer.json"), &tokenizer_path).await?;
+    }
+    if !model_path.exists() {
+        download_file_atomic(
+            &client,
+            &format!("{base}/onnx/model_quantized.onnx"),
+            &model_path,
+        )
+        .await?;
+    }
+
+    let cfg = router_core::routing::semantic::OnnxEmbedderConfig {
+        model_path: model_path.to_string_lossy().to_string(),
+        tokenizer_path: Some(tokenizer_path.to_string_lossy().to_string()),
+        dim: router_core::routing::semantic::DEFAULT_EMBEDDING_DIM,
+        max_seq_len: 256,
+    };
+    let semantic = state.controller.telemetry().semantic().clone();
+    tokio::task::spawn_blocking(move || semantic.load_onnx_from_config(&cfg))
+        .await
+        .map_err(|e| format!("加载 ONNX 模型任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub async fn load_local_onnx_model(
+    state: State<'_, DesktopState>,
+    model_path: String,
+    tokenizer_path: Option<String>,
+) -> Result<router_core::routing::semantic::SemanticEngineStatus, String> {
+    let trimmed = model_path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("请填写本地 .onnx 模型文件路径".into());
+    }
+    let cfg = router_core::routing::semantic::OnnxEmbedderConfig {
+        model_path: trimmed,
+        tokenizer_path: tokenizer_path
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        dim: router_core::routing::semantic::DEFAULT_EMBEDDING_DIM,
+        max_seq_len: 256,
+    };
+    let semantic = state.controller.telemetry().semantic().clone();
+    tokio::task::spawn_blocking(move || semantic.load_onnx_from_config(&cfg))
+        .await
+        .map_err(|e| format!("加载 ONNX 模型任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub async fn unload_onnx_model(
+    state: State<'_, DesktopState>,
+) -> Result<router_core::routing::semantic::SemanticEngineStatus, String> {
+    state
+        .controller
+        .telemetry()
+        .semantic()
+        .switch_to_hash_fallback()
+}

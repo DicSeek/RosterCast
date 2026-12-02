@@ -296,7 +296,20 @@ pub fn decide_hybrid_local(
 
     let current = normalize(&req.difficulty.latest_user_text);
     if is_continuation(&current) {
-        return undecided(HybridUndecidedReason::AmbiguousHistory, true, Vec::new());
+        let classifier_has_history = group
+            .classifier
+            .as_ref()
+            .is_some_and(|c| c.enabled && c.recent_history_turns > 0);
+        let has_substantive_prior = req.difficulty.prior_user_texts.iter().rev().any(|text| {
+            let norm = normalize(text);
+            !norm.is_empty() && !is_continuation(&norm)
+        });
+        let skip_remote = !(classifier_has_history && has_substantive_prior);
+        return undecided(
+            HybridUndecidedReason::AmbiguousHistory,
+            skip_remote,
+            Vec::new(),
+        );
     }
     if is_revision(group, &current) {
         let previous = req

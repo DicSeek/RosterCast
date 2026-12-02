@@ -21,6 +21,44 @@ pub fn select_route_plan_for_model(
     mode_override: RuntimeModeOverride,
     requested_model: &str,
 ) -> Result<RoutePlan, RouteError> {
+    select_route_plan_for_model_with_health(
+        config,
+        affinity,
+        req,
+        mode_override,
+        requested_model,
+        None,
+    )
+}
+
+pub fn select_route_plan_for_model_with_health(
+    config: &Config,
+    affinity: &AffinityStore,
+    req: &RouteRequest,
+    mode_override: RuntimeModeOverride,
+    requested_model: &str,
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+) -> Result<RoutePlan, RouteError> {
+    select_route_plan_for_model_with_runtime(
+        config,
+        affinity,
+        req,
+        mode_override,
+        requested_model,
+        health,
+        None,
+    )
+}
+
+pub fn select_route_plan_for_model_with_runtime(
+    config: &Config,
+    affinity: &AffinityStore,
+    req: &RouteRequest,
+    mode_override: RuntimeModeOverride,
+    requested_model: &str,
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+    bandit: Option<&crate::routing::bandit::BanditRouter>,
+) -> Result<RoutePlan, RouteError> {
     select_for_model_protocols(
         config,
         affinity,
@@ -28,6 +66,8 @@ pub fn select_route_plan_for_model(
         mode_override,
         requested_model,
         &[req.protocol],
+        health,
+        bandit,
     )
     .map(|(plan, _)| plan)
 }
@@ -39,11 +79,21 @@ fn select_for_model_protocols(
     mode_override: RuntimeModeOverride,
     requested_model: &str,
     protocols: &[Protocol],
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+    bandit: Option<&crate::routing::bandit::BanditRouter>,
 ) -> Result<(RoutePlan, Protocol), RouteError> {
     if let Some(group) = config.route_group_for_model(requested_model) {
         groups::select_group_for_protocols(config, affinity, req, group, protocols)
     } else {
-        select_for_protocols(config, affinity, req, mode_override, protocols)
+        select_for_protocols(
+            config,
+            affinity,
+            req,
+            mode_override,
+            protocols,
+            health,
+            bandit,
+        )
     }
 }
 
@@ -70,6 +120,8 @@ fn select_for_protocols(
     req: &RouteRequest,
     mode_override: RuntimeModeOverride,
     protocols: &[Protocol],
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+    bandit: Option<&crate::routing::bandit::BanditRouter>,
 ) -> Result<(RoutePlan, Protocol), RouteError> {
     if !config.is_basic_routing_enabled() {
         return Err(RouteError::new(
@@ -122,11 +174,25 @@ fn select_for_protocols(
 
     let mut tracker = FilterFailureTracker::default();
 
-    // 3. Filter candidates in desired tier preserving TOML declaration order.
-    let primary_tier_candidates =
+    // 3. Filter candidates in desired tier, then apply health/circuit-breaker ranking.
+    let mut primary_tier_candidates =
         filter_tier_candidates(config, req, protocols, desired_tier, &mut tracker);
 
     if !primary_tier_candidates.is_empty() {
+        if let Some(health) = health {
+            health.rank_candidates(
+                &mut primary_tier_candidates,
+                config.routing.provider_selection_policy,
+            );
+        }
+        if let Some(bandit) = bandit {
+            bandit.apply_to_candidates(
+                &mut primary_tier_candidates,
+                req,
+                &config.routing.bandit,
+                health,
+            );
+        }
         return Ok(finalize_plan(
             config,
             req,
@@ -140,7 +206,7 @@ fn select_for_protocols(
     //    Complex/uncertain requests NEVER downgrade to Flash.
     if allow_escalate {
         let mut escalate_tracker = FilterFailureTracker::default();
-        let escalated_candidates = filter_tier_candidates(
+        let mut escalated_candidates = filter_tier_candidates(
             config,
             req,
             protocols,
@@ -148,6 +214,20 @@ fn select_for_protocols(
             &mut escalate_tracker,
         );
         if !escalated_candidates.is_empty() {
+            if let Some(health) = health {
+                health.rank_candidates(
+                    &mut escalated_candidates,
+                    config.routing.provider_selection_policy,
+                );
+            }
+            if let Some(bandit) = bandit {
+                bandit.apply_to_candidates(
+                    &mut escalated_candidates,
+                    req,
+                    &config.routing.bandit,
+                    health,
+                );
+            }
             let reason = if tracker.had_capability_reject {
                 "capability_escalation".to_string()
             } else if tracker.had_context_reject {
@@ -719,6 +799,44 @@ pub fn select_chat_route_for_model(
     mode_override: RuntimeModeOverride,
     requested_model: &str,
 ) -> Result<(RoutePlan, Protocol), RouteError> {
+    select_chat_route_for_model_with_health(
+        config,
+        affinity,
+        req,
+        mode_override,
+        requested_model,
+        None,
+    )
+}
+
+pub fn select_chat_route_for_model_with_health(
+    config: &Config,
+    affinity: &AffinityStore,
+    req: &RouteRequest,
+    mode_override: RuntimeModeOverride,
+    requested_model: &str,
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+) -> Result<(RoutePlan, Protocol), RouteError> {
+    select_chat_route_for_model_with_runtime(
+        config,
+        affinity,
+        req,
+        mode_override,
+        requested_model,
+        health,
+        None,
+    )
+}
+
+pub fn select_chat_route_for_model_with_runtime(
+    config: &Config,
+    affinity: &AffinityStore,
+    req: &RouteRequest,
+    mode_override: RuntimeModeOverride,
+    requested_model: &str,
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+    bandit: Option<&crate::routing::bandit::BanditRouter>,
+) -> Result<(RoutePlan, Protocol), RouteError> {
     let protocols: &[_] = if req.required_capabilities.structured_output {
         &[Protocol::Responses] // Chat JSON format is not rendered onto Messages.
     } else {
@@ -731,6 +849,8 @@ pub fn select_chat_route_for_model(
         mode_override,
         requested_model,
         protocols,
+        health,
+        bandit,
     )
 }
 
@@ -750,6 +870,44 @@ pub fn select_messages_route_for_model(
     mode_override: RuntimeModeOverride,
     requested_model: &str,
 ) -> Result<(RoutePlan, Protocol), RouteError> {
+    select_messages_route_for_model_with_health(
+        config,
+        affinity,
+        req,
+        mode_override,
+        requested_model,
+        None,
+    )
+}
+
+pub fn select_messages_route_for_model_with_health(
+    config: &Config,
+    affinity: &AffinityStore,
+    req: &RouteRequest,
+    mode_override: RuntimeModeOverride,
+    requested_model: &str,
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+) -> Result<(RoutePlan, Protocol), RouteError> {
+    select_messages_route_for_model_with_runtime(
+        config,
+        affinity,
+        req,
+        mode_override,
+        requested_model,
+        health,
+        None,
+    )
+}
+
+pub fn select_messages_route_for_model_with_runtime(
+    config: &Config,
+    affinity: &AffinityStore,
+    req: &RouteRequest,
+    mode_override: RuntimeModeOverride,
+    requested_model: &str,
+    health: Option<&crate::routing::health::ProviderHealthTracker>,
+    bandit: Option<&crate::routing::bandit::BanditRouter>,
+) -> Result<(RoutePlan, Protocol), RouteError> {
     let protocols: &[_] = if req.required_capabilities.upstream_state {
         &[Protocol::Messages]
     } else {
@@ -762,6 +920,8 @@ pub fn select_messages_route_for_model(
         mode_override,
         requested_model,
         protocols,
+        health,
+        bandit,
     )
 }
 

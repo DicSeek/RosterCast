@@ -388,6 +388,16 @@ pub struct RoutingConfig {
     /// Deterministic heuristic used by automatic tier routing and difficulty rules.
     #[serde(default)]
     pub difficulty_policy: DifficultyPolicy,
+    /// Dynamic candidate ordering policy within the same tier (default: config_order
+    /// with automatic circuit-breaker demotion of failing providers).
+    #[serde(default)]
+    pub provider_selection_policy: crate::routing::health::ProviderSelectionPolicy,
+    /// Local semantic routing (L2a feedback memory k-NN + optional L2b role prototypes).
+    #[serde(default)]
+    pub semantic_routing: crate::routing::semantic::SemanticRoutingConfig,
+    /// Optional online Contextual Bandit (LinUCB) + implicit quality-signal learning.
+    #[serde(default)]
+    pub bandit: crate::routing::bandit::BanditRoutingConfig,
     /// None is legacy inference; Some(empty) explicitly disables basic routing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basic_routing: Option<BasicRoutingConfig>,
@@ -433,6 +443,9 @@ impl Default for RoutingConfig {
     fn default() -> Self {
         Self {
             difficulty_policy: DifficultyPolicy::default(),
+            provider_selection_policy: crate::routing::health::ProviderSelectionPolicy::default(),
+            semantic_routing: crate::routing::semantic::SemanticRoutingConfig::default(),
+            bandit: crate::routing::bandit::BanditRoutingConfig::default(),
             basic_routing: None,
             default_max_output_tokens: default_max_output_tokens(),
             max_request_cost_usd: None,

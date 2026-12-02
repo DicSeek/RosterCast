@@ -4,6 +4,7 @@ import type {
   AppSettings,
   AiRouteDraftRequest,
   AiRouteDraftResponse,
+  BanditStatsSnapshot,
   ClientAccessData,
   ClientDetectionItem,
   ClientImportOutcome,
@@ -18,6 +19,7 @@ import type {
   MetricsSummary,
   RouteExampleCheck,
   RouteGroup,
+  RouteMember,
   ModelAvailabilityResult,
   MockDemoStatus,
   PreviewRouteInput,
@@ -27,6 +29,8 @@ import type {
   RuntimeModeOverride,
   SaveConfigResult,
   SecretStatusItem,
+  SemanticEngineStatus,
+  SemanticMemorySummary,
   ValidationResult,
 } from "./types";
 
@@ -91,6 +95,35 @@ export const api = {
     ),
   getMetricsSummary: () => invoke<MetricsSummary>("get_metrics_summary"),
   clearRecentRequests: () => invoke<void>("clear_recent_requests"),
+
+  recordSemanticFeedback: (
+    routeGroup: string,
+    promptText: string,
+    target: RouteMember,
+  ) =>
+    invoke<SemanticMemorySummary>("record_semantic_feedback", {
+      routeGroup,
+      promptText,
+      target,
+    }),
+  listSemanticFeedback: () =>
+    invoke<SemanticMemorySummary[]>("list_semantic_feedback"),
+  deleteSemanticFeedback: (id: string) =>
+    invoke<boolean>("delete_semantic_feedback", { id }),
+
+  getBanditStats: () => invoke<BanditStatsSnapshot>("get_bandit_stats"),
+  resetBanditState: () => invoke<BanditStatsSnapshot>("reset_bandit_state"),
+
+  getSemanticEngineStatus: () =>
+    invoke<SemanticEngineStatus>("get_semantic_engine_status"),
+  downloadDefaultOnnxModel: (useMirror: boolean) =>
+    invoke<SemanticEngineStatus>("download_default_onnx_model", { useMirror }),
+  loadLocalOnnxModel: (modelPath: string, tokenizerPath?: string | null) =>
+    invoke<SemanticEngineStatus>("load_local_onnx_model", {
+      modelPath,
+      tokenizerPath: tokenizerPath || null,
+    }),
+  unloadOnnxModel: () => invoke<SemanticEngineStatus>("unload_onnx_model"),
 
   startMockDemoMode: () =>
     invoke<[GatewayStatus, MockDemoStatus]>("start_mock_demo_mode"),

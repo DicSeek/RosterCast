@@ -164,7 +164,46 @@ pub fn run() {
     let secrets = Arc::new(DesktopSecretProvider::new());
     commands::ensure_local_token_if_needed(&secrets, &initial_cfg);
 
+    let initial_onnx_cfg = initial_cfg.routing.semantic_routing.onnx.clone();
     let controller = Arc::new(GatewayController::new(initial_cfg));
+    if let Err(err) = controller
+        .telemetry()
+        .semantic()
+        .attach_storage(storage::app_data_dir().join("semantic_memory.json"))
+    {
+        tracing::warn!(error = %err, "加载语义反馈记忆库失败，将使用内存模式");
+    }
+    if let Err(err) = controller
+        .telemetry()
+        .bandit()
+        .attach_storage(storage::app_data_dir().join("bandit_state.json"))
+    {
+        tracing::warn!(error = %err, "加载在线学习权重失败，将使用内存模式");
+    }
+    // If a local ONNX model is configured or already downloaded on disk, load it in the background.
+    {
+        let semantic = controller.telemetry().semantic().clone();
+        let auto_onnx = initial_onnx_cfg.or_else(|| {
+            let dir = commands::default_onnx_model_dir();
+            let model = dir.join("model.onnx");
+            let tok = dir.join("tokenizer.json");
+            (model.exists() && tok.exists()).then(|| {
+                router_core::routing::semantic::OnnxEmbedderConfig {
+                    model_path: model.to_string_lossy().to_string(),
+                    tokenizer_path: Some(tok.to_string_lossy().to_string()),
+                    dim: router_core::routing::semantic::DEFAULT_EMBEDDING_DIM,
+                    max_seq_len: 256,
+                }
+            })
+        });
+        if let Some(cfg) = auto_onnx {
+            std::thread::spawn(move || {
+                if let Err(err) = semantic.load_onnx_from_config(&cfg) {
+                    tracing::warn!(error = %err, "启动时自动加载本地 ONNX 句向量模型失败，继续使用内置轻量向量");
+                }
+            });
+        }
+    }
     let mock_server = Arc::new(MockServerManager::default());
 
     let desktop_state = DesktopState {
@@ -380,6 +419,15 @@ pub fn run() {
             commands::get_recent_requests,
             commands::get_metrics_summary,
             commands::clear_recent_requests,
+            commands::record_semantic_feedback,
+            commands::list_semantic_feedback,
+            commands::delete_semantic_feedback,
+            commands::get_bandit_stats,
+            commands::reset_bandit_state,
+            commands::get_semantic_engine_status,
+            commands::download_default_onnx_model,
+            commands::load_local_onnx_model,
+            commands::unload_onnx_model,
             commands::start_mock_demo_mode,
             commands::stop_mock_demo_mode,
             commands::get_mock_demo_status,

@@ -210,6 +210,10 @@ struct HubInner {
 pub struct TelemetryHub {
     inner: Mutex<HubInner>,
     tx: broadcast::Sender<RequestTelemetry>,
+    health: std::sync::Arc<crate::routing::health::ProviderHealthTracker>,
+    semantic: std::sync::Arc<crate::routing::semantic::SemanticRouter>,
+    bandit: std::sync::Arc<crate::routing::bandit::BanditRouter>,
+    bandit_cfg: std::sync::RwLock<crate::routing::bandit::BanditRoutingConfig>,
 }
 
 impl Default for TelemetryHub {
@@ -229,7 +233,29 @@ impl TelemetryHub {
                 partial_baseline_unknowns: 0,
             }),
             tx,
+            health: std::sync::Arc::new(crate::routing::health::ProviderHealthTracker::new()),
+            semantic: std::sync::Arc::new(crate::routing::semantic::SemanticRouter::new()),
+            bandit: std::sync::Arc::new(crate::routing::bandit::BanditRouter::new()),
+            bandit_cfg: std::sync::RwLock::new(
+                crate::routing::bandit::BanditRoutingConfig::default(),
+            ),
         }
+    }
+
+    pub fn health(&self) -> &std::sync::Arc<crate::routing::health::ProviderHealthTracker> {
+        &self.health
+    }
+
+    pub fn semantic(&self) -> &std::sync::Arc<crate::routing::semantic::SemanticRouter> {
+        &self.semantic
+    }
+
+    pub fn bandit(&self) -> &std::sync::Arc<crate::routing::bandit::BanditRouter> {
+        &self.bandit
+    }
+
+    pub fn set_bandit_config(&self, cfg: crate::routing::bandit::BanditRoutingConfig) {
+        *self.bandit_cfg.write().expect("bandit_cfg lock poisoned") = cfg;
     }
 
     pub fn record(&self, mut item: RequestTelemetry) {
@@ -244,6 +270,15 @@ impl TelemetryHub {
             }
         }
         item.emit();
+        self.health.record_telemetry(&item);
+        {
+            let cfg = self
+                .bandit_cfg
+                .read()
+                .expect("bandit_cfg lock poisoned")
+                .clone();
+            self.bandit.record_telemetry(&item, &cfg);
+        }
         {
             let mut inner = self.inner.lock().expect("telemetry mutex poisoned");
             if inner.recent.len() >= inner.capacity {
@@ -346,6 +381,7 @@ impl TelemetryHub {
         inner.recent.clear();
         inner.metrics = MetricsSummary::default();
         inner.partial_baseline_unknowns = 0;
+        self.health.clear();
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<RequestTelemetry> {

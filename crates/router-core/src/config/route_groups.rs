@@ -99,6 +99,12 @@ pub struct RouteClassifierConfig {
     pub on_error: ClassifierFallback,
     #[serde(default = "default_include_responsibilities")]
     pub include_member_responsibilities: bool,
+    /// Optional lightweight history window (0 = disabled, max 4 prior user turns).
+    #[serde(default)]
+    pub recent_history_turns: usize,
+    /// Maximum total characters across included prior user turns when history is enabled.
+    #[serde(default = "default_classifier_history_chars")]
+    pub max_history_chars: usize,
 }
 
 fn default_classifier_timeout() -> u64 {
@@ -111,6 +117,10 @@ fn default_classifier_input_chars() -> usize {
 
 fn default_include_responsibilities() -> bool {
     true
+}
+
+fn default_classifier_history_chars() -> usize {
+    400
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -279,6 +289,12 @@ impl Config {
         }
         if !(200..=8000).contains(&classifier.max_input_chars) {
             return Err(fail("classifier max_input_chars must be in 200..=8000"));
+        }
+        if classifier.recent_history_turns > 4 {
+            return Err(fail("classifier recent_history_turns must be in 0..=4"));
+        }
+        if !(100..=2000).contains(&classifier.max_history_chars) {
+            return Err(fail("classifier max_history_chars must be in 100..=2000"));
         }
         let model = self
             .models

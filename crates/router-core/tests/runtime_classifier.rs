@@ -299,6 +299,8 @@ upstream_state = true
             max_input_chars: 200,
             on_error: ClassifierFallback::Reject,
             include_member_responsibilities: true,
+            recent_history_turns: 0,
+            max_history_chars: 400,
         }),
     });
     cfg.validate_structure().unwrap();
@@ -394,7 +396,31 @@ fn classifier_validation_and_serde_defaults_cover_disabled_configs_too() {
     assert_eq!(defaults.timeout_ms, 3000);
     assert_eq!(defaults.max_input_chars, 2000);
     assert!(defaults.include_member_responsibilities);
+    assert_eq!(defaults.recent_history_turns, 0);
+    assert_eq!(defaults.max_history_chars, 400);
     for enabled in [true, false] {
+        for turns in [5, 10] {
+            let mut bad = cfg.clone();
+            let c = bad.route_groups[0].classifier.as_mut().unwrap();
+            c.enabled = enabled;
+            c.recent_history_turns = turns;
+            assert!(bad
+                .validate_structure()
+                .unwrap_err()
+                .to_string()
+                .contains("recent_history_turns"));
+        }
+        for hchars in [99, 2001] {
+            let mut bad = cfg.clone();
+            let c = bad.route_groups[0].classifier.as_mut().unwrap();
+            c.enabled = enabled;
+            c.max_history_chars = hchars;
+            assert!(bad
+                .validate_structure()
+                .unwrap_err()
+                .to_string()
+                .contains("max_history_chars"));
+        }
         for timeout in [499, 15001] {
             let mut bad = cfg.clone();
             let c = bad.route_groups[0].classifier.as_mut().unwrap();
@@ -521,5 +547,82 @@ async fn basic_auto_fast_strong_bypass_enabled_classifier_on_all_ingresses() {
     }
     assert_eq!(mock.classifier_calls().len(), 0);
     assert_eq!(mock.task_models().len(), 9);
+    controller.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn classifier_opt_in_history_window_resolves_continuation_and_respects_budget() {
+    let mock = Mock::new().await;
+    mock.state.reply.lock().unwrap().text =
+        json!({"status": "selected", "member": member("p", "large")}).to_string();
+    let mut cfg = config(mock.address, Protocol::Responses);
+    let classifier = cfg.route_groups[0].classifier.as_mut().unwrap();
+    classifier.recent_history_turns = 2;
+    classifier.max_history_chars = 120;
+    let (controller, base) = start(cfg).await;
+
+    let body = json!({
+        "model": "route/work",
+        "messages": [
+            {"role": "user", "content": "oldest turn should be dropped when limit is 2"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "first retained context turn about billing reconciliation"},
+            {"role": "assistant", "content": "sure"},
+            {"role": "user", "content": "second retained context turn with specific details"},
+            {"role": "assistant", "content": "done"},
+            {"role": "user", "content": "继续"}
+        ]
+    });
+    let (status, reply) = send(&base, "/v1/chat/completions", body).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert_selection(&controller, "large", "llm_classifier", "group:work:llm");
+
+    let calls = mock.classifier_calls();
+    assert_eq!(calls.len(), 1);
+    let input_str = calls[0].body["input"].as_str().unwrap();
+    let payload: Value = serde_json::from_str(input_str).unwrap();
+    let history = payload["recent_user_history"].as_array().unwrap();
+    assert_eq!(history.len(), 2);
+    assert!(history[0].as_str().unwrap().contains("first retained"));
+    assert!(history[1].as_str().unwrap().contains("second retained"));
+    let total_chars: usize = history
+        .iter()
+        .map(|v| v.as_str().unwrap().chars().count())
+        .sum();
+    assert!(total_chars <= 120);
+    assert!(!input_str.contains("oldest turn"));
+    controller.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn semantic_feedback_memory_short_circuits_before_remote_classifier() {
+    let mock = Mock::new().await;
+    let cfg = config(mock.address, Protocol::Responses);
+    let (controller, base) = start(cfg).await;
+
+    controller
+        .telemetry()
+        .semantic()
+        .record_feedback(
+            "work",
+            "排查 Kubernetes Pod OOMKilled 内存泄漏问题",
+            member("p", "large"),
+        )
+        .unwrap();
+
+    let body = body_for(
+        "/v1/chat/completions",
+        "Kubernetes Pod 出现 OOMKilled 内存泄漏怎么排查",
+    );
+    let (status, reply) = send(&base, "/v1/chat/completions", body).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert_selection(
+        &controller,
+        "large",
+        "semantic_memory",
+        "group:work:semantic_memory",
+    );
+    // Remote classifier must not be invoked when L2a semantic memory resolves the task.
+    assert_eq!(mock.classifier_calls().len(), 0);
     controller.stop().await.unwrap();
 }

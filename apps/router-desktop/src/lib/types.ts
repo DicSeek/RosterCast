@@ -84,6 +84,42 @@ export interface ModelConfig {
   output_price_per_million_usd: number | null;
 }
 
+export type ProviderSelectionPolicy = "config_order" | "balanced" | "fastest" | "cheapest";
+export type BanditMode = "off" | "shadow" | "active";
+
+export interface BanditRoutingConfig {
+  mode: BanditMode;
+  exploration_alpha?: number;
+  cost_weight?: number;
+  latency_weight?: number;
+  min_observations_before_active?: number;
+}
+
+export interface BanditArmSnapshot {
+  provider: string;
+  model_id: string;
+  pulls: number;
+  avg_reward: number;
+  implicit_penalties: number;
+}
+
+export interface BanditStatsSnapshot {
+  total_decisions: number;
+  shadow_agreements: number;
+  shadow_disagreements: number;
+  agreement_rate: number | null;
+  implicit_penalties_detected: number;
+  arms: BanditArmSnapshot[];
+}
+
+export interface SemanticRoutingConfig {
+  enabled: boolean;
+  memory_min_similarity?: number;
+  memory_min_margin?: number;
+  role_min_similarity?: number;
+  role_min_margin?: number;
+}
+
 export interface BasicRoutingConfig {
   flash: RouteMember[];
   flagship: RouteMember[];
@@ -91,6 +127,9 @@ export interface BasicRoutingConfig {
 
 export interface RoutingConfig {
   difficulty_policy?: DifficultyPolicy;
+  provider_selection_policy?: ProviderSelectionPolicy;
+  semantic_routing?: SemanticRoutingConfig;
+  bandit?: BanditRoutingConfig;
   basic_routing?: BasicRoutingConfig | null;
   default_max_output_tokens: number;
   max_request_cost_usd: number | null;
@@ -146,6 +185,8 @@ export interface RouteClassifierConfig {
   max_input_chars: number;
   on_error: ClassifierFallback;
   include_member_responsibilities: boolean;
+  recent_history_turns?: number;
+  max_history_chars?: number;
 }
 
 export type RoleBuiltinTemplate = "engineering_analysis" | "writing_translation" | "general_light";
@@ -425,6 +466,24 @@ export interface AppSettings {
   close_to_tray: boolean;
   theme: "system" | "dark" | "light";
   autostart_gateway: boolean;
+}
+
+export interface SemanticMemorySummary {
+  id: string;
+  route_group: string;
+  prompt_preview: string;
+  target: RouteMember;
+  created_at_ms: number;
+  hit_count: number;
+}
+
+export interface SemanticEngineStatus {
+  backend: string;
+  dim: number;
+  onnx_compiled: boolean;
+  onnx_loaded: boolean;
+  model_path: string | null;
+  memory_count: number;
 }
 
 export interface DiagnosticExportResult {

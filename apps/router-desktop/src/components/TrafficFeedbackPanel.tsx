@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Sparkles, Wand2 } from "lucide-react";
-import type { Config, DifficultyPolicy, RequestTelemetry, RouteCondition, RouteRule } from "../lib/types";
+import { CheckCircle2, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { api as tauriApi } from "../lib/tauri";
+import type { Config, DifficultyPolicy, RequestTelemetry, RouteCondition, RouteRule, SemanticMemorySummary } from "../lib/types";
 
 interface Props {
   item: RequestTelemetry;
@@ -23,11 +24,13 @@ export function TrafficFeedbackPanel({ item, config, onSaveConfig }: Props) {
     return groups.find((g) => g.enabled)?.id ?? groups[0]?.id ?? "";
   }, [groups, item.route_group]);
 
-  const [mode, setMode] = useState<"hard_rule" | "basic_policy">(defaultGroupId ? "hard_rule" : "basic_policy");
+  const [mode, setMode] = useState<"semantic_memory" | "hard_rule" | "basic_policy">(defaultGroupId ? "semantic_memory" : "basic_policy");
   const [groupId, setGroupId] = useState(defaultGroupId);
   const activeGroup = groups.find((g) => g.id === groupId);
 
   const [targetKey, setTargetKey] = useState("");
+  const [semanticPrompt, setSemanticPrompt] = useState("");
+  const [memoryEntries, setMemoryEntries] = useState<SemanticMemorySummary[]>([]);
   const [keywordsText, setKeywordsText] = useState("");
   const [condImages, setCondImages] = useState(false);
   const [condToolError, setCondToolError] = useState(false);
@@ -40,7 +43,8 @@ export function TrafficFeedbackPanel({ item, config, onSaveConfig }: Props) {
     setError(null);
     setSavedMsg(null);
     setGroupId(defaultGroupId);
-    setMode(defaultGroupId ? "hard_rule" : "basic_policy");
+    setMode(defaultGroupId ? "semantic_memory" : "basic_policy");
+    setSemanticPrompt("");
     setKeywordsText("");
     setCondImages(false);
     setCondToolError(false);
@@ -59,7 +63,38 @@ export function TrafficFeedbackPanel({ item, config, onSaveConfig }: Props) {
     setTargetKey(`${alt.provider}::${alt.id}`);
   }, [activeGroup, item.actual_model, item.provider]);
 
+  useEffect(() => {
+    if (!open || mode !== "semantic_memory") return;
+    void tauriApi.listSemanticFeedback().then(setMemoryEntries).catch(() => {});
+  }, [open, mode]);
+
   if (!config) return null;
+
+  const handleSaveSemanticMemory = async () => {
+    if (!activeGroup) return setError("请先在「智能路由」中创建一个路由组。");
+    const [provider, ...idParts] = targetKey.split("::");
+    const id = idParts.join("::");
+    const target = activeGroup.members.find((m) => m.provider === provider && m.id === id);
+    if (!target) return setError("请选择该路由组里的期望目标模型。");
+    if (!semanticPrompt.trim()) return setError("请输入一句类似的任务描述或示例原话。");
+
+    setBusy(true); setError(null); setSavedMsg(null);
+    try {
+      await tauriApi.recordSemanticFeedback(activeGroup.id, semanticPrompt.trim(), target);
+      const latest = await tauriApi.listSemanticFeedback();
+      setMemoryEntries(latest);
+      setSemanticPrompt("");
+      setSavedMsg(`已写入「${activeGroup.name}」的本地语义记忆库，下次语义相近请求将优先交给 ${target.id}`);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const handleDeleteMemory = async (id: string) => {
+    try {
+      await tauriApi.deleteSemanticFeedback(id);
+      setMemoryEntries((prev) => prev.filter((e) => e.id !== id));
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
 
   const handleSaveHardRule = async () => {
     if (!activeGroup) return setError("请先在「智能路由」中创建一个路由组。");
@@ -129,17 +164,62 @@ export function TrafficFeedbackPanel({ item, config, onSaveConfig }: Props) {
         <div className="mt-3 space-y-2.5 border-t border-orange-500/15 pt-2.5">
           {groups.length > 0 && (
             <div className="inline-flex w-full rounded-lg bg-black/[0.05] p-0.5 dark:bg-white/[0.07]">
+              <button type="button" onClick={() => setMode("semantic_memory")}
+                className={`flex-1 rounded-md py-1 text-[11px] font-medium ${mode === "semantic_memory" ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-white" : "text-stone-500"}`}>
+                写入语义记忆库
+              </button>
               <button type="button" onClick={() => setMode("hard_rule")}
                 className={`flex-1 rounded-md py-1 text-[11px] font-medium ${mode === "hard_rule" ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-white" : "text-stone-500"}`}>
-                沉淀为路由组硬规则
+                沉淀硬规则
               </button>
               <button type="button" onClick={() => setMode("basic_policy")}
                 className={`flex-1 rounded-md py-1 text-[11px] font-medium ${mode === "basic_policy" ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-white" : "text-stone-500"}`}>
-                调基础分流松紧
+                基础分流松紧
               </button>
             </div>
           )}
-          {mode === "hard_rule" && activeGroup ? (
+          {mode === "semantic_memory" && activeGroup ? (
+            <div className="space-y-2">
+              <label className="block space-y-1">
+                <span className="text-[11px] text-stone-500">写入路由组</span>
+                <select value={groupId} onChange={(e) => setGroupId(e.target.value)} className="mac-input !py-1.5 !text-xs">
+                  {groups.map((g) => <option key={g.id} value={g.id}>{g.name}（route/{g.id}）</option>)}
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-stone-500">下次语义相近的请求交给</span>
+                <select value={targetKey} onChange={(e) => setTargetKey(e.target.value)} className="mac-input !py-1.5 !text-xs font-mono">
+                  {activeGroup.members.map((m) => <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>{m.id} · {m.provider}</option>)}
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-stone-500">示例任务描述（无需写关键词，纯本地向量匹配）</span>
+                <input type="text" value={semanticPrompt} onChange={(e) => setSemanticPrompt(e.target.value)}
+                  placeholder="例如：排查 Kubernetes Pod 内存溢出并分析火焰图" className="mac-input !py-1.5 !text-xs" />
+              </label>
+              {error && <div className="rounded-lg bg-rose-500/12 px-2.5 py-1.5 text-[11px] text-rose-700 dark:text-rose-300">{error}</div>}
+              <button type="button" disabled={busy} onClick={() => void handleSaveSemanticMemory()} className="mac-btn-primary w-full justify-center !py-1.5 !text-xs">
+                <Sparkles className="h-3.5 w-3.5" />{busy ? "正在写入..." : "写入本地语义记忆库并立即生效"}
+              </button>
+              {memoryEntries.filter((e) => e.route_group === activeGroup.id).length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <div className="text-[11px] font-medium text-stone-500">该组已记住的纠偏样本</div>
+                  {memoryEntries.filter((e) => e.route_group === activeGroup.id).slice(0, 5).map((entry) => (
+                    <div key={entry.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/[0.04] px-2 py-1 text-[11px] dark:bg-white/[0.06]">
+                      <div className="min-w-0 truncate text-stone-700 dark:text-stone-200">
+                        <span className="font-mono text-orange-700 dark:text-orange-300">{entry.target.id}</span>
+                        <span className="mx-1.5 text-stone-400">←</span>
+                        <span>{entry.prompt_preview}</span>
+                      </div>
+                      <button type="button" title="删除记忆" onClick={() => void handleDeleteMemory(entry.id)} className="shrink-0 text-stone-400 hover:text-rose-500">
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : mode === "hard_rule" && activeGroup ? (
             <div className="space-y-2">
               <label className="block space-y-1">
                 <span className="text-[11px] text-stone-500">写入路由组</span>

@@ -76,10 +76,35 @@ pub async fn select_runtime_route(
     };
     if let Some(group) = state.config.route_group_for_model(requested_model) {
         use crate::routing::classifier::hybrid::{classify_hybrid, ClassifierGate, RemoteOutcome};
+        use crate::routing::hybrid::{HybridLocalOutcome, HybridUndecidedReason};
         use crate::routing::selector::groups::hybrid::{
-            finish_hybrid, hybrid_gate, prepare_hybrid,
+            finish_hybrid, finish_hybrid_semantic, hybrid_gate, prepare_hybrid,
         };
         let prepared = prepare_hybrid(&state.config, &state.affinity, req, group, protocols);
+        // L2a (user feedback semantic memory) & L2b (optional role prototype similarity)
+        // run only when L1 abstained without a hard ambiguity/conflict guard.
+        if let HybridLocalOutcome::Undecided { reason, meta, .. } = &prepared.local {
+            if !meta.skip_remote_classifier
+                && *reason != HybridUndecidedReason::ConflictingDeliverables
+            {
+                let eligible_members: Vec<_> =
+                    prepared.eligible.iter().map(|(m, _)| m.clone()).collect();
+                if let Some(hit) = state.telemetry.semantic().resolve_hybrid_semantic(
+                    group,
+                    &req.difficulty.latest_user_text,
+                    &eligible_members,
+                    &state.config.routing.semantic_routing,
+                ) {
+                    return finish_hybrid_semantic(
+                        &state.config,
+                        group,
+                        protocols,
+                        &prepared,
+                        &hit,
+                    );
+                }
+            }
+        }
         let remote = match hybrid_gate(&state.config, group, &prepared) {
             ClassifierGate::Skipped(reason) => RemoteOutcome::skipped(reason),
             ClassifierGate::Ready(request) => {
@@ -95,28 +120,48 @@ pub async fn select_runtime_route(
         };
         return finish_hybrid(&state.config, group, protocols, &prepared, remote);
     }
+    // Keep TelemetryHub's bandit reward weights synced with the live config and
+    // run implicit quality-signal detection on incoming requests.
+    state
+        .telemetry
+        .set_bandit_config(state.config.routing.bandit.clone());
+    if state.config.routing.bandit.mode != crate::routing::bandit::BanditMode::Off {
+        let emb = state
+            .telemetry
+            .semantic()
+            .embed(&req.difficulty.latest_user_text);
+        let _ = state.telemetry.bandit().observe_incoming_request(req, emb);
+    }
+    let health = Some(state.telemetry.health().as_ref());
+    let bandit = Some(state.telemetry.bandit().as_ref());
     match inbound {
-        PreviewInbound::Responses => selector::select_route_plan_for_model(
+        PreviewInbound::Responses => selector::select_route_plan_for_model_with_runtime(
             &state.config,
             &state.affinity,
             req,
             mode,
             requested_model,
+            health,
+            bandit,
         )
         .map(|plan| (plan, Protocol::Responses)),
-        PreviewInbound::Chat => selector::select_chat_route_for_model(
+        PreviewInbound::Chat => selector::select_chat_route_for_model_with_runtime(
             &state.config,
             &state.affinity,
             req,
             mode,
             requested_model,
+            health,
+            bandit,
         ),
-        PreviewInbound::Messages => selector::select_messages_route_for_model(
+        PreviewInbound::Messages => selector::select_messages_route_for_model_with_runtime(
             &state.config,
             &state.affinity,
             req,
             mode,
             requested_model,
+            health,
+            bandit,
         ),
     }
 }
@@ -523,6 +568,10 @@ where
             Ok(resp) => return Ok((resp, cand, attempts)),
             Err(UpstreamCallError::ConnectUnaccepted(_)) if idx + 1 < total => {
                 // Proven unaccepted connection error with an authorized fallback candidate remaining.
+                state
+                    .telemetry
+                    .health()
+                    .record_connect_failure(&cand.provider, &cand.model_id);
                 continue;
             }
             Err(err) => {

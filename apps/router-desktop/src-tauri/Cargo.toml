@@ -10,8 +10,9 @@ name = "router_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-default = ["custom-protocol"]
+default = ["custom-protocol", "onnx-embed"]
 custom-protocol = ["tauri/custom-protocol"]
+onnx-embed = ["router-core/onnx-embed"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
