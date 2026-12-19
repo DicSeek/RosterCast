@@ -1,0 +1,5 @@
+[license]
+spdx = "MIT"
+
+[ci]
+required_workflows = ["ci.yml"]

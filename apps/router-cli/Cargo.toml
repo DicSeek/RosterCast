@@ -2,7 +2,12 @@
 name = "router-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Headless CLI binary for model-router gateway"
 
 [features]
@@ -14,7 +19,7 @@ name = "model-router-cli"
 path = "src/main.rs"
 
 [dependencies]
-router-core = { path = "../../crates/router-core" }
+router-core = { path = "../../crates/router-core", version = "0.4.0" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "net"] }
 tracing = "0.1"
